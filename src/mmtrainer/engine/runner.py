@@ -196,21 +196,27 @@ def _extract_forward_input(batch: Any) -> Any:
     return batch
 
 
+def _bind_and_call(fn: Any, *candidates: tuple[Any, ...]) -> Any:
+    signature = inspect.signature(fn)
+    for arguments in candidates:
+        try:
+            signature.bind(*arguments)
+        except TypeError:
+            continue
+        return fn(*arguments)
+    raise TypeError(f"cannot bind arguments for callable {fn!r}")
+
+
 def _invoke_adapter(model_adapter: Any, forward_input: Any, model: Any | None) -> Any:
     if hasattr(model_adapter, "predict_velocity"):
+        fn = model_adapter.predict_velocity
         if model is not None:
-            return model_adapter.predict_velocity(model, forward_input)
-        try:
-            return model_adapter.predict_velocity(forward_input)
-        except TypeError:
-            return model_adapter.predict_velocity(model_adapter, forward_input)
+            return fn(model, forward_input)
+        return _bind_and_call(fn, (forward_input,), (model_adapter, forward_input))
 
     if callable(model_adapter):
         if model is not None and not isinstance(model_adapter, _torch().nn.Module):
-            try:
-                return model_adapter(model, forward_input)
-            except TypeError:
-                pass
+            return _bind_and_call(model_adapter, (model, forward_input), (forward_input,))
         return model_adapter(forward_input)
 
     raise TypeError(
@@ -238,7 +244,7 @@ def _extract_target(batch: Any) -> Any:
     return None
 
 
-def _evaluate_objective(objective_fn: Any, prediction: Any, batch: Any) -> torch.Tensor:
+def _evaluate_objective(objective_fn: Any, prediction: Any, batch: Any) -> Any:
     call_fn = getattr(objective_fn, "compute_loss", objective_fn)
     if not callable(call_fn):
         raise TypeError(

@@ -36,12 +36,6 @@ def test_audit_flags_forbidden_runtime_import(tmp_path: Path) -> None:
 
 
 def test_audit_flags_broad_except(tmp_path: Path) -> None:
-    body = (
-        "def f():\n"
-        "    try:\n"
-        "        return 1\n"
-        "    except Exception:\n"
-        "        return 0\n"
-    )
+    body = "def f():\n    try:\n        return 1\n    except Exception:\n        return 0\n"
     report = audit_source_tree(_probe_tree(tmp_path, body))
     assert any("broad-except" in v for v in report.violations)

@@ -18,9 +18,9 @@ SOURCE_ROOT = TRAINING_CODE_ROOT / "src"
 
 def _run_child(source: str) -> str:
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(SOURCE_ROOT), env.get("PYTHONPATH", "")]
-    ).rstrip(os.pathsep)
+    env["PYTHONPATH"] = os.pathsep.join([str(SOURCE_ROOT), env.get("PYTHONPATH", "")]).rstrip(
+        os.pathsep
+    )
     completed = subprocess.run(
         [sys.executable, "-c", source],
         capture_output=True,

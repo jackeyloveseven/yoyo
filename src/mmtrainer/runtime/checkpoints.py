@@ -194,8 +194,7 @@ class CompactParameterState:
         dtype = self.dtype if self.dtype is not None else torch.bfloat16
         if not self.trainable_only:
             return {
-                name: tensor.detach().cpu().to(dtype=dtype)
-                for name, tensor in raw_state.items()
+                name: tensor.detach().cpu().to(dtype=dtype) for name, tensor in raw_state.items()
             }
         unwrapped = self.accelerator.unwrap_model(self.model)
         trainable_names = {

@@ -7,59 +7,24 @@ adapters so this module can be tested without a diffusion checkpoint.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import torch
 from torch import Tensor
 
-from mmtrainer.algorithms.common import rectified_flow_clean_output, require_float_finite
+from mmtrainer.algorithms.common import (
+    EventDims,
+    broadcast_leading_tensor,
+    leading_shape,
+    normalize_event_dims,
+    rectified_flow_clean_output,
+    require_finite_scalar,
+    require_float_finite,
+)
 from mmtrainer.algorithms.diffusion_opsd.config import DEFAULT_ADVANTAGE_SCALE
 
-EventDims = int | Sequence[int] | None
 RewardFn = Callable[[Tensor], Tensor]
-
-
-def _positive_float(name: str, value: float) -> None:
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError(f"{name} must be finite and positive")
-
-
-def _event_dims(value: Tensor, event_dims: EventDims) -> tuple[int, ...]:
-    if event_dims is None:
-        if value.ndim < 3:
-            raise ValueError("default event dims require [batch, group, ...]")
-        return tuple(range(2, value.ndim))
-    if isinstance(event_dims, int):
-        if isinstance(event_dims, bool) or not 0 <= event_dims <= value.ndim:
-            raise ValueError("event_dims count is outside the tensor rank")
-        return tuple(range(value.ndim - event_dims, value.ndim))
-    result: list[int] = []
-    for dim in event_dims:
-        if isinstance(dim, bool) or not isinstance(dim, int):
-            raise TypeError("event_dims must contain integers")
-        resolved = dim + value.ndim if dim < 0 else dim
-        if not 0 <= resolved < value.ndim:
-            raise ValueError(f"event dimension {dim} is outside the tensor rank")
-        result.append(resolved)
-    if len(set(result)) != len(result):
-        raise ValueError("event_dims must not contain duplicates")
-    result.sort()
-    if result and tuple(result) != tuple(range(result[0], value.ndim)):
-        raise ValueError("event_dims must be a contiguous trailing block")
-    return tuple(result)
-
-
-def _leading_shape(value: Tensor, dims: tuple[int, ...]) -> tuple[int, ...]:
-    return tuple(size for index, size in enumerate(value.shape) if index not in dims)
-
-
-def _broadcast_leading(value: Tensor, reference: Tensor, dims: tuple[int, ...]) -> Tensor:
-    expected = _leading_shape(reference, dims)
-    if tuple(value.shape) != expected:
-        raise ValueError(f"leading tensor shape must be {expected}, got {tuple(value.shape)}")
-    return value.reshape(*expected, *([1] * len(dims)))
 
 
 def clean_output_prediction(query_state: Tensor, query_sigma: Tensor, velocity: Tensor) -> Tensor:
@@ -97,8 +62,8 @@ def group_normalized_endpoint_weights(
     require_float_finite("raw_rewards", raw_rewards)
     if raw_rewards.ndim != 2 or raw_rewards.shape[1] < 2:
         raise ValueError("raw_rewards must be [prompt_batch, group] with group >= 2")
-    _positive_float("advantage_scale", advantage_scale)
-    _positive_float("epsilon", epsilon)
+    require_finite_scalar("advantage_scale", advantage_scale, strictly_positive=True)
+    require_finite_scalar("epsilon", epsilon, strictly_positive=True)
     work = raw_rewards.float()
     observed_mean = work.mean()
     observed_std = work.std(correction=0)
@@ -166,15 +131,15 @@ def construct_bounded_reward_targets(
         ("target_step_multiplier", target_step_multiplier),
         ("gradient_epsilon", gradient_epsilon),
     ):
-        _positive_float(name, value)
+        require_finite_scalar(name, value, strictly_positive=True)
     if target_steps < 1:
         raise ValueError("target_steps must be positive")
-    dims = _event_dims(anchor, event_dims)
-    leading = _leading_shape(anchor, dims)
+    dims = normalize_event_dims(anchor.ndim, event_dims, default_leading=2)
+    leading = leading_shape(anchor, dims)
     base = anchor.detach().float()
     radius = target_radius * torch.linalg.vector_norm(base, dim=dims)
     step_length = target_step_multiplier * radius / target_steps
-    step_b = _broadcast_leading(step_length, base, dims)
+    step_b = broadcast_leading_tensor(step_length, base, dims)
 
     first_gradient, _ = _reward_gradient(reward_fn, base, leading)
     first_norm = torch.linalg.vector_norm(first_gradient.float(), dim=dims)
@@ -186,13 +151,13 @@ def construct_bounded_reward_targets(
                 first_gradient if index == 0 else _reward_gradient(reward_fn, current, leading)[0]
             )
             norm = torch.linalg.vector_norm(gradient.float(), dim=dims)
-            norm_b = _broadcast_leading(norm, base, dims)
+            norm_b = broadcast_leading_tensor(norm, base, dims)
             direction = gradient.float() / (norm_b + gradient_epsilon)
             current = current + sign * step_b * direction
             displacement = current - base
             displacement_norm = torch.linalg.vector_norm(displacement, dim=dims)
             scale = torch.clamp(radius / (displacement_norm + gradient_epsilon), max=1.0)
-            current = (base + displacement * _broadcast_leading(scale, base, dims)).detach()
+            current = (base + displacement * broadcast_leading_tensor(scale, base, dims)).detach()
         return current
 
     positive = walk(1.0)
@@ -265,7 +230,7 @@ def diffusion_opsd_fitting_loss(
         ("advantage_scale", config.advantage_scale),
         ("residual_epsilon", config.residual_epsilon),
     ):
-        _positive_float(name, value)
+        require_finite_scalar(name, value, strictly_positive=True)
     expected = inputs.query_state.shape
     for name, value in (
         ("policy_velocity", inputs.policy_velocity),
@@ -275,8 +240,8 @@ def diffusion_opsd_fitting_loss(
     ):
         if value.shape != expected or value.device != inputs.query_state.device:
             raise ValueError(f"{name} must match query_state shape/device")
-    dims = _event_dims(inputs.query_state, config.event_dims)
-    leading = _leading_shape(inputs.query_state, dims)
+    dims = normalize_event_dims(inputs.query_state.ndim, config.event_dims, default_leading=2)
+    leading = leading_shape(inputs.query_state, dims)
     if tuple(inputs.weights.shape) != leading:
         raise ValueError(f"weights must have leading shape {leading}")
     if bool(((inputs.weights < 0) | (inputs.weights > 1)).any()):

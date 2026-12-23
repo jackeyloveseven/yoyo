@@ -48,9 +48,9 @@ SOURCE_ROOT = TRAINING_CODE_ROOT / "src"
 
 def _run_child(source: str) -> str:
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(SOURCE_ROOT), env.get("PYTHONPATH", "")]
-    ).rstrip(os.pathsep)
+    env["PYTHONPATH"] = os.pathsep.join([str(SOURCE_ROOT), env.get("PYTHONPATH", "")]).rstrip(
+        os.pathsep
+    )
     completed = subprocess.run(
         [sys.executable, "-c", source],
         capture_output=True,
@@ -244,9 +244,12 @@ def test_qwen_latent_streams_must_share_spatial_shape() -> None:
             lose=torch.zeros(2, 4, 16, 16),
         )
     assert _require_matching_latent_shapes(target=target, control=torch.zeros(1, 4, 8, 16)) is None
-    assert _require_matching_latent_shapes(
-        target=target, control=target.clone(), win=target, lose=target
-    ) is None
+    assert (
+        _require_matching_latent_shapes(
+            target=target, control=target.clone(), win=target, lose=target
+        )
+        is None
+    )
 
 
 # Fix 10: tensors in a v2 manifest state must fail as CheckpointError.

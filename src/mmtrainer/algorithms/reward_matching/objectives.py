@@ -10,36 +10,13 @@ from torch import Tensor
 from mmtrainer.algorithms.common import (
     EventDims,
     normalize_event_dims,
+    optional_sample_weight,
+    prepare_leading_tensor,
+    require_finite_scalar,
     require_float_finite,
     require_matching_tensors,
     working_dtype,
 )
-
-
-def _require_finite_scalar(name: str, value: float, *, minimum: float = 0.0) -> None:
-    candidate = torch.tensor(value, dtype=torch.float64)
-    if not torch.isfinite(candidate) or value < minimum:
-        raise ValueError(f"{name} must be finite and >= {minimum}")
-
-
-def _leading_shape(value: Tensor, dims: tuple[int, ...]) -> tuple[int, ...]:
-    return tuple(size for index, size in enumerate(value.shape) if index not in dims)
-
-
-def _prepare_leading_tensor(
-    name: str,
-    value: Tensor,
-    *,
-    reference: Tensor,
-    dims: tuple[int, ...],
-) -> Tensor:
-    require_float_finite(name, value)
-    expected = _leading_shape(reference, dims)
-    if tuple(value.shape) != expected:
-        raise ValueError(f"{name} must have leading shape {expected}, got {tuple(value.shape)}")
-    if value.device != reference.device:
-        raise ValueError(f"{name} and velocity tensors must be on the same device")
-    return value.to(dtype=working_dtype(reference, value))
 
 
 def _event_mse(
@@ -60,14 +37,7 @@ def _apply_sample_weight(
     reference: Tensor,
     dims: tuple[int, ...],
 ) -> tuple[Tensor, Tensor]:
-    if sample_weight is None:
-        weight = torch.ones_like(per_sample)
-    else:
-        weight = _prepare_leading_tensor(
-            "sample_weight", sample_weight, reference=reference, dims=dims
-        )
-        if (weight < 0).any():
-            raise ValueError("sample_weight must be non-negative")
+    weight = optional_sample_weight(sample_weight, reference=reference, dims=dims)
     return per_sample * weight, weight
 
 
@@ -101,7 +71,7 @@ def normalized_advantages(
     if bool(((normalizer == 0) & ~zero_variance_mask).any()):
         raise ValueError("zero normalizer entries must be marked zero-variance")
     if clip_value is not None:
-        _require_finite_scalar("clip_value", clip_value)
+        require_finite_scalar("clip_value", clip_value, minimum=0.0)
         if clip_value == 0:
             raise ValueError("clip_value must be positive when supplied")
 
@@ -173,12 +143,12 @@ def _validate_awm(inputs: AWMInputs, config: AWMConfig) -> None:
         ("matching_epsilon", config.matching_epsilon),
         ("log_ratio_clip", config.log_ratio_clip),
     ):
-        _require_finite_scalar(name, value)
+        require_finite_scalar(name, value, minimum=0.0)
         if name.startswith("matching_") or name == "log_ratio_clip":
             if value == 0:
                 raise ValueError(f"{name} must be positive")
     if config.clip_epsilon is not None:
-        _require_finite_scalar("clip_epsilon", config.clip_epsilon)
+        require_finite_scalar("clip_epsilon", config.clip_epsilon, minimum=0.0)
         if config.clip_epsilon == 0 or config.clip_epsilon > 1:
             raise ValueError("clip_epsilon must be in (0, 1] when supplied")
     if config.reference_beta > 0 and inputs.reference_velocity is None:
@@ -256,7 +226,7 @@ def advantage_weighted_matching_loss(
     config = config or AWMConfig()
     _validate_awm(inputs, config)
     dims = normalize_event_dims(inputs.policy_velocity.ndim, config.event_dims)
-    advantage = _prepare_leading_tensor(
+    advantage = prepare_leading_tensor(
         "advantages", inputs.advantages, reference=inputs.policy_velocity, dims=dims
     )
     policy_mse, old_mse, policy_error, old_error, weight = _matching_errors(inputs, config, dims)
@@ -352,9 +322,9 @@ def reinforce_adjoint_matching_loss(
         reference_velocity=reference_velocity,
         flow_target_velocity=flow_target_velocity,
     )
-    _require_finite_scalar("reward_multiplier", reward_multiplier)
+    require_finite_scalar("reward_multiplier", reward_multiplier, minimum=0.0)
     dims = normalize_event_dims(policy_velocity.ndim, event_dims)
-    advantage = _prepare_leading_tensor(
+    advantage = prepare_leading_tensor(
         "advantages", advantages, reference=policy_velocity, dims=dims
     )
     expanded_advantage = advantage.reshape(*advantage.shape, *([1] * len(dims)))

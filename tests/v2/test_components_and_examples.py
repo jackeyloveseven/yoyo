@@ -20,7 +20,6 @@ from examples.train_on_policy_distill import run_on_policy_distill_demo
 from examples.train_rl_diffusionnft import run_diffusionnft_demo
 from examples.train_rl_flow_grpo import run_flow_grpo_and_opsd_demo
 from examples.train_sft_edit import run_sft_demo
-from mmtrainer.errors import QualificationError
 from mmtrainer.algorithms.sft_dpo import (
     RepaProjector,
     dmd_distribution_matching_loss,
@@ -38,6 +37,7 @@ from mmtrainer.datasets.manifest import (
     JsonlEditPairDataset,
     JsonlT2IDataset,
 )
+from mmtrainer.errors import QualificationError
 from mmtrainer.models.firered import (
     FireRedAdapter,
     calculate_aspect_dimensions,
@@ -84,6 +84,7 @@ TRAINING_CODE_ROOT = Path(__file__).resolve().parents[2]
 def test_structure_gate_passes() -> None:
     assert audit_training_code(TRAINING_CODE_ROOT) == []
 
+
 def _model_neutral_probe(tmp_path: Path, source: str) -> Path:
     package = tmp_path / "src" / "mmtrainer" / "nn"
     package.mkdir(parents=True)
@@ -99,10 +100,7 @@ def test_structure_gate_sees_from_mmtrainer_import_models(tmp_path: Path, monkey
     assert "mmtrainer.models" in imported_modules(probe)
     monkeypatch.setattr(check_structure, "REQUIRED_COMPONENT_PATHS", ())
     monkeypatch.setattr(check_structure, "FORBIDDEN_DIRECTORIES", ())
-    assert any(
-        v.startswith("model-neutral-imports-model:")
-        for v in audit_training_code(tmp_path)
-    )
+    assert any(v.startswith("model-neutral-imports-model:") for v in audit_training_code(tmp_path))
 
 
 def test_structure_gate_sees_relative_model_import(tmp_path: Path, monkeypatch) -> None:
@@ -110,16 +108,12 @@ def test_structure_gate_sees_relative_model_import(tmp_path: Path, monkeypatch) 
     assert "mmtrainer.models" in imported_modules(probe)
     monkeypatch.setattr(check_structure, "REQUIRED_COMPONENT_PATHS", ())
     monkeypatch.setattr(check_structure, "FORBIDDEN_DIRECTORIES", ())
-    assert any(
-        v.startswith("model-neutral-imports-model:")
-        for v in audit_training_code(tmp_path)
-    )
+    assert any(v.startswith("model-neutral-imports-model:") for v in audit_training_code(tmp_path))
 
 
 def test_structure_gate_sees_relative_import_alias(tmp_path: Path) -> None:
     probe = _model_neutral_probe(tmp_path, "from .. import models\n")
     assert "mmtrainer.models" in imported_modules(probe)
-
 
 
 def test_nn_flow_schedules_fsdp2_and_lora_moe() -> None:

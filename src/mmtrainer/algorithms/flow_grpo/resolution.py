@@ -9,6 +9,8 @@ from typing import Generic, TypeVar
 import torch
 from torch import Tensor
 
+from mmtrainer.algorithms.common import require_finite_scalar, require_float_finite
+
 CandidateT = TypeVar("CandidateT")
 
 
@@ -19,22 +21,17 @@ def _validate_resolution_gate(
     warmup_epochs: int,
     smoothing_margin: float,
 ) -> None:
-    if not isinstance(base_prob, Tensor) or not base_prob.is_floating_point():
-        raise TypeError("base_prob must be a floating-point Tensor")
-    if not isinstance(difficulty, Tensor) or not difficulty.is_floating_point():
-        raise TypeError("difficulty must be a floating-point Tensor")
+    require_float_finite("base_prob", base_prob)
+    require_float_finite("difficulty", difficulty)
     if base_prob.ndim != 1 or difficulty.ndim != 1 or base_prob.shape != difficulty.shape:
         raise ValueError("base_prob and difficulty must be equal one-dimensional tensors")
     if epoch < 0 or warmup_epochs < 0:
         raise ValueError("epoch and warmup_epochs must be non-negative")
-    if smoothing_margin <= 0:
-        raise ValueError("smoothing_margin must be positive")
-    if bool((base_prob < 0).any()) or not torch.isfinite(base_prob).all():
+    require_finite_scalar("smoothing_margin", smoothing_margin, strictly_positive=True)
+    if bool((base_prob < 0).any()):
         raise ValueError("base_prob must be finite and non-negative")
     if bool(((difficulty < 0) | (difficulty > 1)).any()):
         raise ValueError("difficulty must be in [0, 1]")
-    if not torch.isfinite(difficulty).all():
-        raise ValueError("difficulty must be finite")
     if base_prob.sum() <= 0:
         raise ValueError("base_prob must contain positive mass")
 

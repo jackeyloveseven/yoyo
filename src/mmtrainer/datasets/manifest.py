@@ -110,7 +110,8 @@ def _resolve_media_path(base_dir: Path, raw_path: str) -> Path:
     path = Path(raw_path)
     if path.is_absolute() or ".." in path.parts:
         raise ValueError(
-            f"dataset image path must be relative to manifest directory without parent traversal: {raw_path!r}"
+            "dataset image path must be relative to manifest directory without "
+            f"parent traversal: {raw_path!r}"
         )
     root = base_dir.resolve()
     resolved = (root / path).resolve()
@@ -127,7 +128,8 @@ def _load_rgb_image(base_dir: Path, raw_path: str) -> Image.Image:
         with Image.open(resolved) as handle:
             if handle.width * handle.height > _MAX_IMAGE_PIXELS:
                 raise ValueError(
-                    f"image dimensions {handle.width}x{handle.height} exceed {_MAX_IMAGE_PIXELS} pixels"
+                    f"image dimensions {handle.width}x{handle.height} "
+                    f"exceed {_MAX_IMAGE_PIXELS} pixels"
                 )
             return handle.convert("RGB")
     except (OSError, ValueError) as exc:

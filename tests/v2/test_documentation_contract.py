@@ -49,9 +49,7 @@ def test_generic_directory_names_do_not_hide_documents(tmp_path: Path) -> None:
     for name in ("htmlcov", "logs", "output", "outputs", "venv"):
         directory = tmp_path / name
         directory.mkdir()
-        (directory / "note.md").write_text(
-            f"[missing](missing-{name}.md)\n", encoding="utf-8"
-        )
+        (directory / "note.md").write_text(f"[missing](missing-{name}.md)\n", encoding="utf-8")
     violations = audit_documents(tmp_path)
     assert "broken-local-link:htmlcov/note.md:missing-htmlcov.md" in violations
     assert "broken-local-link:outputs/note.md:missing-outputs.md" in violations

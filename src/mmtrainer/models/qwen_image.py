@@ -188,9 +188,7 @@ def prepare_qwen_dpo_batch(
         lose_latents = encode_vae_image(vae, lose_tensors, weight_dtype)
         control_latents = encode_vae_image(vae, control_tensors, weight_dtype)
 
-    _require_matching_latent_shapes(
-        win=win_latents, lose=lose_latents, control=control_latents
-    )
+    _require_matching_latent_shapes(win=win_latents, lose=lose_latents, control=control_latents)
     win_sample, lose_sample = paired_flow_samples(win_latents, lose_latents)
     packed_win = pack_qwen_latents(pipeline, win_sample.noisy_latents)
     packed_lose = pack_qwen_latents(pipeline, lose_sample.noisy_latents)

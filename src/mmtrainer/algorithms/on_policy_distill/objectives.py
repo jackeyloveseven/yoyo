@@ -24,7 +24,6 @@ from torch import Tensor
 
 from mmtrainer.algorithms.common import (
     normalize_event_dims,
-    rectified_flow_clean_output,
     require_matching_tensors,
     working_dtype,
 )

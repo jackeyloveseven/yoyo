@@ -13,11 +13,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import torch
 from torch import Tensor
 
-from mmtrainer.algorithms.common import EventDims, working_dtype
-from mmtrainer.algorithms.latent_consistency.types import _sample_weight
+from mmtrainer.algorithms.common import EventDims, optional_sample_weight
 
 
 @dataclass(frozen=True)
@@ -74,15 +72,10 @@ def _optional_sample_weight(
     reference: Tensor,
     dims: tuple[int, ...],
 ) -> Tensor:
-    """可选逐样本权重:缺省返回全 1,否则委托 LCM 的 ``_sample_weight`` 校验。"""
+    """可选逐样本权重:缺省返回全 1,否则委托 ``optional_sample_weight`` 校验。"""
     if value is None:
-        weight_shape = tuple(size for i, size in enumerate(reference.shape) if i not in dims)
-        return torch.ones(
-            weight_shape,
-            device=reference.device,
-            dtype=working_dtype(reference),
-        )
-    return _sample_weight(name, value, reference, dims)
+        return optional_sample_weight(None, reference=reference, dims=dims)
+    return optional_sample_weight(value, reference=reference, dims=dims)
 
 
 __all__ = [

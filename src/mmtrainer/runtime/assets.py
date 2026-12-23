@@ -98,9 +98,7 @@ class LocalAssetStore:
                 )
             if _is_already_stored(dest_path, computed_sha256, asset_id):
                 temp_file.unlink(missing_ok=True)
-                return AssetRef(
-                    asset_id=asset_id, sha256=computed_sha256, media_type=media_type
-                )
+                return AssetRef(asset_id=asset_id, sha256=computed_sha256, media_type=media_type)
             temp_file.replace(dest_path)
         finally:
             if temp_file.exists():

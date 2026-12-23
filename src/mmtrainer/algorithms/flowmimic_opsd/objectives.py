@@ -7,7 +7,12 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from mmtrainer.algorithms.common import rectified_flow_clean_output, require_float_finite
+from mmtrainer.algorithms.common import (
+    rectified_flow_clean_output,
+    require_finite_scalar,
+    require_float_finite,
+    require_matching_tensors,
+)
 
 
 def flow_clean_output(
@@ -67,26 +72,14 @@ def flowmimic_clean_distribution_loss(
         ("mimic_weight", config.mimic_weight),
         ("base_loss_weight", config.base_loss_weight),
     ):
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (float, int))
-            or not torch.isfinite(torch.tensor(float(value), dtype=torch.float64))
-        ):
-            raise ValueError(f"{name} must be finite")
-        if value <= 0:
-            raise ValueError(f"{name} must be positive")
+        require_finite_scalar(name, value, strictly_positive=True)
     if not isinstance(config.require_base_loss, bool):
         raise TypeError("require_base_loss must be boolean")
-    for name, value in (
-        ("query_state", inputs.query_state),
-        ("naive_velocity", inputs.naive_velocity),
-        ("favorable_velocity", inputs.favorable_velocity),
-    ):
-        require_float_finite(name, value)
-    if inputs.naive_velocity.shape != inputs.query_state.shape:
-        raise ValueError("naive_velocity must match query_state")
-    if inputs.favorable_velocity.shape != inputs.query_state.shape:
-        raise ValueError("favorable_velocity must match query_state")
+    require_matching_tensors(
+        query_state=inputs.query_state,
+        naive_velocity=inputs.naive_velocity,
+        favorable_velocity=inputs.favorable_velocity,
+    )
 
     naive_clean = flow_clean_output(inputs.query_state, inputs.query_sigma, inputs.naive_velocity)
     favorable_clean = flow_clean_output(

@@ -12,8 +12,8 @@ from torch import Tensor
 
 from mmtrainer.algorithms.common import (
     EventDims,
+    prepare_leading_tensor,
     require_float_finite,
-    working_dtype,
 )
 
 
@@ -56,16 +56,13 @@ def _sample_weight(
     dims: tuple[int, ...],
 ) -> Tensor:
     """校验逐样本权重(形状为事件维之外的 leading shape)并转成计算 dtype。"""
-    require_float_finite(name, value)
-    kept = [size for index, size in enumerate(reference.shape) if index not in dims]
-    if list(value.shape) != kept:
-        observed = tuple(value.shape)
-        raise ValueError(f"{name} must have leading shape {tuple(kept)}, got {observed}")
-    if value.device != reference.device:
-        raise ValueError(f"{name} must be on the prediction device")
-    if bool((value < 0).any()):
-        raise ValueError(f"{name} must be non-negative")
-    return value.to(dtype=working_dtype(reference, value))
+    return prepare_leading_tensor(
+        name,
+        value,
+        reference=reference,
+        dims=dims,
+        non_negative=True,
+    )
 
 
 def _batch_sigma(name: str, value: Tensor, reference: Tensor) -> Tensor:

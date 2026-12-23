@@ -167,3 +167,18 @@ def test_training_engine_run_qualification_step() -> None:
     assert result["updated"] is True
     assert math.isfinite(result["loss"])
     assert any(event == "qualification_step" for event, _ in sink.events)
+
+
+def test_local_qualification_step_propagates_internal_type_error() -> None:
+    from mmtrainer.engine.runner import local_qualification_step
+
+    class BrokenAdapter:
+        def predict_velocity(self, forward_input: Any) -> torch.Tensor:
+            raise TypeError("internal adapter bug")
+
+    with pytest.raises(TypeError, match="internal adapter bug"):
+        local_qualification_step(
+            model_adapter=BrokenAdapter(),
+            objective_fn=lambda pred, target: ((pred - target) ** 2).mean(),
+            batch=(torch.zeros(1, 2), torch.zeros(1, 2)),
+        )

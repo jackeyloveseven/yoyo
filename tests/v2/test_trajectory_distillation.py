@@ -103,7 +103,7 @@ def test_tdm_fake_score_loss_event_dims_handling() -> None:
         tdm_fake_score_loss(fake_clean, student_clean, torch.ones(2, 4), imp_2, event_dims=(1, 3))
 
     # Invalid event_dims count
-    with pytest.raises(ValueError, match="event_dims count is invalid"):
+    with pytest.raises(ValueError, match="event_dims count"):
         tdm_fake_score_loss(fake_clean, student_clean, snr_1, imp_1, event_dims=10)
 
 

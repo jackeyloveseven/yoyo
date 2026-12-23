@@ -17,7 +17,9 @@ FUNCTION_ARGS = 8
 CYCLOMATIC_COMPLEXITY = 15
 NON_TEST_LOC_BUDGET = 11_500
 DUPLICATE_TOKEN_WINDOW = 50
-CORE_DIRECTORIES = frozenset({"compose", "config", "engine", "interfaces", "quality", "registry", "runtime"})
+CORE_DIRECTORIES = frozenset(
+    {"compose", "config", "engine", "interfaces", "quality", "registry", "runtime"}
+)
 PLUGIN_DIRECTORIES = frozenset({"algorithms", "datasets", "models", "nn", "plugins", "rewards"})
 FORBIDDEN_IMPORTS = frozenset({"paramiko", "subprocess"})
 HOME_PATH = re.compile(r"/home/(?:ubuntu|jackeylove|items)/")
@@ -296,8 +298,10 @@ def _is_broad_handler(node: ast.ExceptHandler) -> bool:
 def _is_sys_path_attribute(node: ast.AST) -> bool:
     # Matches the AST attribute shape sys.path.
     return (
-        isinstance(node, ast.Attribute) and node.attr == "path"
-        and isinstance(node.value, ast.Name) and node.value.id == "sys"
+        isinstance(node, ast.Attribute)
+        and node.attr == "path"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "sys"
     )
 
 
