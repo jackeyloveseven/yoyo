@@ -238,21 +238,7 @@ MP4(8 分镜 53.5s:品牌 → 脚本复制痛点 → 零件拆解 → compose �
    - 新增 `test_flow_grpo.py`、`test_diffusion_opsd.py`、`test_flowmimic_opsd.py`(48 测试):覆盖组优势归一化、零方差中性化、EMA 衰减与数值不变量。
 
 **为什么记录优化想法(写给未来接手的更强模型)**:
-YoYo 不是一次性写死的黑盒，而是**等待更强模型按图索骥的脚手架**。我们刻意保留了解耦的纯函数接口与清晰的安全边界，以便未来更强模型能快速定位脉络、继续完成高阶生产化优化，而非漫无目的地盲猜。
-
-**留给未来模型的“按图索骥”演进路标(线索清单)**:
-1. **线索一:执行引擎的本地单步打通(从 Preflight 到 Local Fallback Step)**
-   - *现状与设计思考*:当前 `TrainingEngine.run(Phase.TRAIN)` 默认抛 `QualificationError`，是为了等 WebTrainer 控制面的远程凭证，防止未授权脏跑。
-   - *按图索骥*:更强模型进场后，可在 `CatalogObjectivePlugin.train()` 与 `CatalogModelPlugin.load()` 提供轻量单机 Fallback 实现(直接装配 `prepare_sft_batch` -> `loss.backward()` -> `optimizer.step()`)，在无远程控制面时也能完成本地单步训练与权重保存闭环。
-2. **线索二:资产映射沙箱闭环(Local Asset Resolver)**
-   - *现状与设计思考*:`RunSpec` 严禁传递裸路径以防注入，必须走 `AssetRef(sha256)`；但本地数据集构造器 `JsonlEditDataset` 仍需磁盘路径。
-   - *按图索骥*:在 `runtime/` 中实现一个受信的本地资产解析映射层(将 `AssetRef` 哈希解析为本地缓存沙箱文件路径)，打通合法 RunSpec 的数据集初始化。
-3. **线索三:真实打分后端挂载(从 CallableScorer 到原生特征模型)**
-   - *现状与设计思考*:`rewards/catalog.py` 的 7 个插件目前以 `CallableRewardScorer` 占位。
-   - *按图索骥*:将已实现的 `rewards/identity.py`(ArcFace 5 点对齐与余弦损失)真正封装为 `IdentityRewardPlugin.score()` 的原生实现；对 HPSv3 / PickScore 增加轻量级懒加载打分器。
-4. **线索四:长宽比分桶与特征预计算缓存(Dataset Pipeline 生产化)**
-   - *现状与设计思考*:现有 `datasets/manifest.py` 强制正方形中心裁切，且每步都用 PIL 实时读图，多卡高并发下必成 IO 瓶颈。
-   - *按图索骥*:为 manifest 数据集引入 Aspect-Ratio Bucketing 分桶批次，并设计离线 VAE Latents 与文本嵌入预计算持久化。
+YoYo 是**按图索骥的零件脚手架**而非一次性黑盒：2026-10 留下的四条线索（本地单步执行 `local_qualification_step`、沙箱映射 `LocalAssetStore`、原生 `IdentityScorer`、Letterbox 与变长参考图 `control_mask`）均已在后续轮次闭环，当前演进路标统一维护在 [`ARCHITECTURE_V2.md`](../ARCHITECTURE_V2.md) 第 4 节。
 
 **验证**:五道质量门全绿;AST 门零违规;203 单元测试全绿。
 
@@ -266,25 +252,32 @@ YoYo 不是一次性写死的黑盒，而是**等待更强模型按图索骥的�
    - 新增 `collate_edit_batch` 与 `collate_edit_pair_batch`：自动将批次中数量不等的参考图动态填充至最大图数 `[B, max_ref, C, H, W]`，并输出布尔掩码 `control_mask: [B, max_ref]`。
 2. 新增 `tests/v2/test_datasets_enhanced.py`(5 测试)：覆盖高/宽非正方形图片 Letterbox 对称居中对齐、DataLoader 变长参考图安全批处理及成对偏好 DPO 打包。
 
-**为什么记录这些优化决策（面向接手者的设计思考）**:
-- **为什么必须用资产内容寻址（SHA-256）而禁绝裸文件路径**:
-  自动化训练若直接读取裸路径，不仅存在越权读取沙箱外文件的注入风险，且本地文件一旦被外部进程篡改，同一份配方就会在不同机器或不同时刻跑出完全不同的模型权重。YoYo 采用 SHA-256 唯一摘要寻址，把数据与模型转为不可变内容指纹，确保跨机器、跨时间严格逐字节可复现。
-- **为什么变长参考图走 Masking 而非强行压平为单图**:
-  现代多模态图像编辑天然包含不同数量的参考条件（如主体图加背景参考图）。若直接裁剪为单图会抹杀复合条件，若丢弃少图样本又会大幅缩水数据集。通过动态对齐最大图数并输出布尔掩码，既满足了 PyTorch 规整连续显存的张量要求，又让交叉注意力层通过掩码彻底无视填充槽位。
-- **为什么 IdentityScorer 采用 5 点 ArcFace 仿射对齐加余弦相似度**:
-  未对齐的人脸图像由于俯仰、旋转或尺度缩放，会使特征提取器受到严重几何干扰。通过 5 点仿射变换将五官刚性正规化到 112×112 模板空间，抹去刚体形变后提取纯净身份表征；在单位超球面特征空间中，余弦相似度数值有界且导数平滑，作为 RL 与偏好对齐的奖励反馈时极度平稳抗饱和。
+**设计依据**：SHA-256 内容寻址、变长多参考图 `control_mask` 与 5 点 ArcFace 超球面余弦奖励的数学与工程取舍见 [`ARCHITECTURE_V2.md`](../ARCHITECTURE_V2.md) 第 3 节。
 
 **验证**: 5 道质量门全绿；AST 门零违规；223 单元测试全绿。
 
 ---
 
+## 2026-12: 多轮代码审计、安全沙箱与门禁加固（257 测试全绿）
+
+**做了什么**:
+1. **安全边界加固**：`datasets/manifest.py` `_resolve_media_path` 拒绝绝对路径与符号链接越界；`config/spec.py` 封堵 `RunSpec` ID/配置路径逃逸；`runtime/checkpoints.py` `import_v1_policy` 异常路径清理 `staging` 临时目录。
+2. **数值与架构门补全**：`on_policy_distill` 修复多维前置 shape 的 `sample_weight` 广播并统一 `sigma ∈ [0, 1]`；`flow_grpo`/`diffusion_opsd`/`sft_dpo`/`latent_consistency`/`nn` 补齐数值不变量与 `test_regressions_batch1.py`；`mmtrainer/__init__.py` 改用 `__getattr__` 懒加载；`quality/audit.py` 纳入 `compose` 并按根模块校验 `ImportFrom`。
+
+**为什么**: 收敛多轮静态与交叉审查发现的静默边界漏洞，确保纯标准库门禁无 `pydantic`/`torch` 启动依赖，所有安全沙箱均有回归单测守门。
+
+**验证**: `check_v2_quality.py`、`check_structure.py`、`check_docs.py` 全绿；`pytest tests/v2 -q` 257 项全过。
+
+---
+
 ## 待办与已知边界(动态更新)
 
-截至 2026-10-21 收工:
+截至 2026-12-23 收工:
 
-- **GPU 晋级**:模板 recipe 默认 `launch_enabled=false`;需 WebTrainer 跑晋级阶梯。
-- **上游雷达**:8/8 首轮核查完毕;OPD 与 LCM 已吸收并配备完备单测。
-- **视频模型支持**:Musubi 揭示的路线空白,大工程,未排期。
+- **FSDP2 多卡执行 & 分桶缓存**：`local_qualification_step` 已跑通本地单步，待扩展为 FSDP2 多卡训练循环，并在 `datasets/manifest.py` 引入长宽比分桶与离线 VAE/文本缓存。
+- **GPU 晋级 & 原生打分器**：模板 recipe 默认 `launch_enabled=false`（需 WebTrainer 控制面晋级）；待接入 HPSv3++/PickScore 原生打分器并注册 `AWM`/`RAM`。
+- **视频模型支持**：Musubi 揭示的路线空白,大工程,未排期。
 
-2026-10-21 已关闭:资产沙箱存储(`LocalAssetStore`)与本地晋级单步(`local_qualification_step`)；原生人脸相似度打分(`IdentityScorer`)；Letterbox 变换与变长 Masking 批处理(`collate_edit_batch`)；HiDream/SenseNova 适配器补全；数值不变量测试全覆盖(+114 测试,总量达 223 项全绿)。
-2026-10-13 已关闭:identity reward 注册;示例实验卡;On-Policy Distillation 导入(ADR-0005)。
+2026-12-23 已关闭: `manifest` 相对路径与 symlink 防逃逸；`RunSpec` 路径注入封堵；`OPD` 多维权重与 `[0,1]` 边界修复；`mmtrainer/__init__.py` 懒加载与 `compose` AST 门；测试增至 257 项全绿。
+2026-10-21 已关闭: `LocalAssetStore`、`local_qualification_step`、`IdentityScorer`、`collate_edit_batch`、HiDream/SenseNova 适配器（223 项全绿）。
+2026-10-13 已关闭: identity reward 注册;示例实验卡;On-Policy Distillation 导入(ADR-0005)。

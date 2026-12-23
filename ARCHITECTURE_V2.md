@@ -38,9 +38,12 @@ WebTrainer 配方 -> 不可变 RunSpec (SHA-256 哈希鉴真)
 1. **空间归一化消除刚体形变**：直接裁切人脸会受姿态倾斜、平移与背景干扰。通过 5 点关键点仿射变换正规化到 112×112 标准空间，抹平几何扰动，提取纯净面部身份；
 2. **单位超球面上的平滑梯度**：ArcFace 深度特征分布在单位超球面上，余弦相似度在 `[-1, 1]` 区间尺度恒定、梯度平滑无极值爆炸，可作为稳定抗饱和的强化学习奖励。
 
-## 4. 留给未来更强模型的“按图索骥”路线
+## 4. 留给未来更强模型的演进路线（截至 2026-12）
 
-所有设计边界均保留了演进接口，更强模型接手后可依据以下线索继续深度优化：
-1. **执行引擎本地单步打通**：当前默认停留在 Preflight 阶段。若要在本地打通单步训练更新，可在 `CatalogObjectivePlugin.train()` 与 `CatalogModelPlugin.load()` 实现轻量单机 Fallback。
-2. **资产映射沙箱闭环**：`ComponentSpec` 严禁传递文件路径以防逃逸；下一步应在运行时建立 `AssetRef(sha256)` 到本地文件缓存的映射器。
-3. **分桶与特征预计算**：引入长宽比分桶与离线 VAE 潜空间预编码，进一步释放训练吞吐。
+**已闭环的基础能力**：`LocalAssetStore`（SHA-256 本地资产沙箱解析）、`local_qualification_step`（本地单步晋级执行）、5 点 ArcFace `IdentityScorer`、变长多参考图 `collate_edit_batch` + `letterbox_image_transform`、manifest 相对路径与符号链接防逃逸、懒加载 `mmtrainer/__init__.py`、`compose/` AST 门禁，以及 257 项 v2 数值/契约/安全回归测试。
+
+更强模型接手后，可按以下高杠杆方向继续抬升系统能力（详见 [`docs/BUILDING.md`](docs/BUILDING.md)）：
+1. **真实多卡 FSDP2 执行闭环**：将当前单步晋级扩展为可编排的多卡 FSDP2 / EMA / 梯度累积训练循环与断点续训。
+2. **长宽比分桶与离线特征缓存**：为 `datasets/manifest.py` 引入 Aspect-Ratio Bucketing 与离线 VAE Latent / 文本嵌入预编码缓存，消除高并发 PIL 解码瓶颈。
+3. **原生打分器与未注册目标接入**：在 `rewards/` 补齐 HPSv3++ / PickScore / VLM 轻量懒加载打分器，并将已具完整单测的 `AWM` / `RAM` 注册进 `algorithms/catalog.py`。
+4. **视频扩散与时空注意力扩展**：在保持“纯函数零件 + 适配器隔离”前提下扩展 3D RoPE 与时空流匹配原语。

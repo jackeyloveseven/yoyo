@@ -1,5 +1,7 @@
 # Training Code v2 documentation
 
+**AI Agent / 强模型快速接手顺序**：[`../CLAUDE.md`](../CLAUDE.md) → [`../ARCHITECTURE_V2.md`](../ARCHITECTURE_V2.md) → [`BUILDING.md`](BUILDING.md) → [`adr/`](adr/README.md)。
+
 - [`algorithms/`](algorithms/) documents reusable mathematical contracts.
 - [`models/`](models/) documents model-specific constraints that are not runtime state.
 - [`characterizations/`](characterizations/) preserves bounded, reproducible engineering evidence.

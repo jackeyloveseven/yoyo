@@ -47,4 +47,4 @@ mmtrain phase run --spec /path/to/run-spec.json --expected-sha256 "$SHA" --phase
   3. 单步反向传播与参数真实更新；
   4. 检查点落盘与读回核验；
   5. 冻结评估并沉淀正式 Receipt 凭据。
-  在未挂载真实通过凭证前，`launch_enabled=false` 默认保持安全关闭（Fail-Closed）。
+  在未挂载真实通过凭证前，`launch_enabled=false` 默认保持安全关闭（Fail-Closed）。本地单步与资产解析能力已由 `LocalAssetStore` 与 `local_qualification_step` 覆盖，提交前使用 `PYTHONPATH=src:. python3 -m pytest tests/v2 -q` 验证。
