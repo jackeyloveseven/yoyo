@@ -66,6 +66,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 testpaths = ["tests/v2"]
+# An empty parametrize set must be a failure, not a silent skip.
+empty_parameter_set_mark = "fail_at_collect"
 
 [tool.ruff]
 line-length = 100

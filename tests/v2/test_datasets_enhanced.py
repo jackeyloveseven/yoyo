@@ -197,3 +197,19 @@ def test_collate_edit_pair_batch_with_dataloader(tmp_path: Path) -> None:
     assert batch["control_mask"][0].tolist() == [True, True]
     assert batch["control_mask"][1].tolist() == [True, False]
     assert torch.all(batch["padded_control_tensors"][1, 1] == 0.0)
+
+
+def test_resolve_media_path_rejects_absolute_and_symlink_escape(tmp_path: Path) -> None:
+    from mmtrainer.datasets.manifest import _resolve_media_path
+
+    base_dir = tmp_path / "dataset"
+    base_dir.mkdir()
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"png")
+    escaping_link = base_dir / "escape.png"
+    escaping_link.symlink_to(outside)
+
+    with pytest.raises(ValueError, match="relative to manifest directory"):
+        _resolve_media_path(base_dir, str(outside))
+    with pytest.raises(ValueError, match="escapes manifest directory"):
+        _resolve_media_path(base_dir, "escape.png")

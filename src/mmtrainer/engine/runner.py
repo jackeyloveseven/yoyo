@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
 from typing import Any
-
-import torch
 
 from mmtrainer.config import RunSpec
 from mmtrainer.errors import CapabilityError, QualificationError
 from mmtrainer.registry import RegistrySet
 from mmtrainer.runtime.events import MemoryEventSink
+
+
+def _torch():
+    """Lazily import torch so the model-neutral core stays torch-free at import time."""
+
+    import torch
+
+    return torch
 
 
 class Phase(str, Enum):
@@ -199,7 +206,7 @@ def _invoke_adapter(model_adapter: Any, forward_input: Any, model: Any | None) -
             return model_adapter.predict_velocity(model_adapter, forward_input)
 
     if callable(model_adapter):
-        if model is not None and not isinstance(model_adapter, torch.nn.Module):
+        if model is not None and not isinstance(model_adapter, _torch().nn.Module):
             try:
                 return model_adapter(model, forward_input)
             except TypeError:
@@ -232,38 +239,76 @@ def _extract_target(batch: Any) -> Any:
 
 
 def _evaluate_objective(objective_fn: Any, prediction: Any, batch: Any) -> torch.Tensor:
-    target = _extract_target(batch)
     call_fn = getattr(objective_fn, "compute_loss", objective_fn)
     if not callable(call_fn):
         raise TypeError(
             f"objective_fn must be callable or have compute_loss, got {type(objective_fn)}"
         )
 
-    loss = None
-    if target is not None:
-        try:
-            loss = call_fn(prediction, target)
-        except TypeError:
-            pass
-    if loss is None:
-        try:
-            loss = call_fn(prediction, batch)
-        except TypeError:
-            pass
-    if loss is None:
-        loss = call_fn(prediction)
+    signature = inspect.signature(call_fn)
+    parameters = signature.parameters
+    target = _extract_target(batch)
 
-    if not isinstance(loss, torch.Tensor):
-        loss = torch.as_tensor(loss)
+    # Dispatch on the declared signature instead of catching TypeError around
+    # the call: a genuine TypeError raised inside the objective must propagate.
+    if "inputs" in parameters:
+        # Dataclass-input objectives (e.g. PPOInputs) take one structured object.
+        loss = call_fn(batch)
+    elif "raw_rewards" in parameters:
+        loss = call_fn(batch)
+    elif "prediction" in parameters and "target" in parameters and target is not None:
+        loss = call_fn(prediction, target)
+    else:
+        loss = _call_by_signature(call_fn, signature, prediction, target, batch)
+
+    if not isinstance(loss, _torch().Tensor):
+        for name in ("loss", "total_loss"):
+            value = getattr(loss, name, None)
+            if isinstance(value, _torch().Tensor):
+                loss = value
+                break
+        else:
+            loss = _torch().as_tensor(loss)
     if loss.ndim > 0:
         loss = loss.mean()
     return loss
 
 
+def _call_by_signature(
+    call_fn: Any,
+    signature: inspect.Signature,
+    prediction: Any,
+    target: Any,
+    batch: Any,
+) -> Any:
+    candidates: list[tuple[Any, ...]] = []
+    if target is not None:
+        candidates.append((prediction, target))
+    candidates.extend(((prediction, batch), (prediction,), (batch,)))
+    for arguments in candidates:
+        try:
+            signature.bind(*arguments)
+        except TypeError:
+            continue
+        return call_fn(*arguments)
+
+    # Keyword-only objectives (e.g. image_dpo / image_opd) take named tensors.
+    if isinstance(batch, Mapping):
+        keywords = {name: batch[name] for name in signature.parameters if name in batch}
+    elif is_dataclass(batch) and not isinstance(batch, type):
+        keywords = {field.name: getattr(batch, field.name) for field in fields(batch)}
+    else:
+        keywords = {
+            name: getattr(batch, name) for name in signature.parameters if hasattr(batch, name)
+        }
+    signature.bind(**keywords)
+    return call_fn(**keywords)
+
+
 def _verify_gradients(optimizer: Any) -> None:
     for group in optimizer.param_groups:
         for param in group.get("params", []):
-            if param.grad is not None and not torch.isfinite(param.grad).all():
+            if param.grad is not None and not _torch().isfinite(param.grad).all():
                 raise ValueError("Non-finite gradient detected in model parameters")
 
 
@@ -278,7 +323,7 @@ def local_qualification_step(
     prediction = _forward_prediction(model_adapter, batch, model=model)
     loss = _evaluate_objective(objective_fn, prediction, batch)
 
-    if not torch.isfinite(loss).all():
+    if not _torch().isfinite(loss).all():
         raise ValueError(f"Non-finite loss detected: {loss}")
 
     if optimizer is not None:

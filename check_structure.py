@@ -65,14 +65,41 @@ FORBIDDEN_DIRECTORIES: tuple[str, ...] = (
 )
 
 
+def _package_parts(path: Path) -> tuple[str, ...]:
+    """Return the package components that contain *path*, for relative imports."""
+    parts: list[str] = []
+    current = path.parent
+    while (current / "__init__.py").exists():
+        parts.insert(0, current.name)
+        current = current.parent
+    if parts:
+        return tuple(parts)
+    resolved = path.resolve().parts
+    if "mmtrainer" in resolved:
+        start = len(resolved) - 1 - resolved[::-1].index("mmtrainer")
+        return tuple(resolved[start:-1])
+    return ()
+
+
 def imported_modules(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    package = _package_parts(path)
     modules: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            modules.add(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                anchor = len(package) - node.level + 1
+                prefix = package[:anchor] if anchor > 0 else ()
+                base = ".".join((*prefix, node.module)) if node.module else ".".join(prefix)
+            else:
+                base = node.module or ""
+            if base:
+                modules.add(base)
+            for alias in node.names:
+                if alias.name != "*":
+                    modules.add(f"{base}.{alias.name}" if base else alias.name)
     return modules
 
 

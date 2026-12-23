@@ -103,13 +103,35 @@ def normalized_image_transform(
     )
 
 
+_MAX_IMAGE_PIXELS = 100_000_000
+
+
 def _resolve_media_path(base_dir: Path, raw_path: str) -> Path:
     path = Path(raw_path)
-    return path if path.is_absolute() else base_dir / path
+    if path.is_absolute() or ".." in path.parts:
+        raise ValueError(
+            f"dataset image path must be relative to manifest directory without parent traversal: {raw_path!r}"
+        )
+    root = base_dir.resolve()
+    resolved = (root / path).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"dataset image path escapes manifest directory: {raw_path!r}")
+    return resolved
 
 
 def _load_rgb_image(base_dir: Path, raw_path: str) -> Image.Image:
-    return Image.open(_resolve_media_path(base_dir, raw_path)).convert("RGB")
+    resolved = _resolve_media_path(base_dir, raw_path)
+    try:
+        # ImageFile keeps an open fd; convert inside the context so long epochs
+        # do not accumulate handles, and name the failing path on decode errors.
+        with Image.open(resolved) as handle:
+            if handle.width * handle.height > _MAX_IMAGE_PIXELS:
+                raise ValueError(
+                    f"image dimensions {handle.width}x{handle.height} exceed {_MAX_IMAGE_PIXELS} pixels"
+                )
+            return handle.convert("RGB")
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read dataset image {raw_path!r}: {exc}") from exc
 
 
 def _reference_paths(row: dict[str, Any], *, max_refs: int) -> list[str]:

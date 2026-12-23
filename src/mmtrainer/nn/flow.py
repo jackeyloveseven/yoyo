@@ -49,6 +49,16 @@ def flow_sample(
             f"time must have shape (batch,), "
             f"got {tuple(resolved_time.shape)} for batch={clean.shape[0]}"
         )
+    if not bool(torch.isfinite(resolved_time).all()):
+        raise ValueError("time/sigmas must be finite")
+    if bool((resolved_time < 0).any()) or bool((resolved_time > 1).any()):
+        # The same value is the flow interpolation coefficient AND the model
+        # timestep; out-of-range values silently extrapolate x_t instead of
+        # interpolating, which is indistinguishable from a valid step downstream.
+        raise ValueError(
+            "time/sigmas must lie within [0, 1], got "
+            f"[{float(resolved_time.min())}, {float(resolved_time.max())}]"
+        )
     expanded_time = resolved_time.view(clean.shape[0], *([1] * (clean.ndim - 1))).to(
         device=clean.device, dtype=clean.dtype
     )
@@ -155,7 +165,11 @@ def empirical_rollout_mu(image_seq_len: int, num_steps: int) -> float:
     mu_long = long_slope * image_seq_len + long_intercept
     step_slope = (mu_long - mu_short) / 190.0
     step_intercept = mu_long - 200.0 * step_slope
-    return float(step_slope * num_steps + step_intercept)
+    # The linear fit is anchored at num_steps=200. Extrapolating beyond it
+    # drives mu negative, which collapses the shifted t grid toward 0, so clamp
+    # to the anchor the fit was measured on.
+    steps = min(num_steps, 200)
+    return float(step_slope * steps + step_intercept)
 
 
 def resolution_shifted_timesteps(

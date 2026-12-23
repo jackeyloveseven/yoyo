@@ -10,7 +10,8 @@ import pytest
 import torch
 from PIL import Image
 
-from check_structure import audit_training_code
+import check_structure
+from check_structure import audit_training_code, imported_modules
 from examples.custom_model_and_infer import run_custom_model_and_infer_demo
 from examples.train_distill_opd_dmd import run_distill_demo
 from examples.train_dpo_preference import run_dpo_demo
@@ -19,6 +20,7 @@ from examples.train_on_policy_distill import run_on_policy_distill_demo
 from examples.train_rl_diffusionnft import run_diffusionnft_demo
 from examples.train_rl_flow_grpo import run_flow_grpo_and_opsd_demo
 from examples.train_sft_edit import run_sft_demo
+from mmtrainer.errors import QualificationError
 from mmtrainer.algorithms.sft_dpo import (
     RepaProjector,
     dmd_distribution_matching_loss,
@@ -81,6 +83,43 @@ TRAINING_CODE_ROOT = Path(__file__).resolve().parents[2]
 
 def test_structure_gate_passes() -> None:
     assert audit_training_code(TRAINING_CODE_ROOT) == []
+
+def _model_neutral_probe(tmp_path: Path, source: str) -> Path:
+    package = tmp_path / "src" / "mmtrainer" / "nn"
+    package.mkdir(parents=True)
+    (tmp_path / "src" / "mmtrainer" / "__init__.py").write_text("", encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    probe = package / "probe.py"
+    probe.write_text(source, encoding="utf-8")
+    return probe
+
+
+def test_structure_gate_sees_from_mmtrainer_import_models(tmp_path: Path, monkeypatch) -> None:
+    probe = _model_neutral_probe(tmp_path, "from mmtrainer import models\n")
+    assert "mmtrainer.models" in imported_modules(probe)
+    monkeypatch.setattr(check_structure, "REQUIRED_COMPONENT_PATHS", ())
+    monkeypatch.setattr(check_structure, "FORBIDDEN_DIRECTORIES", ())
+    assert any(
+        v.startswith("model-neutral-imports-model:")
+        for v in audit_training_code(tmp_path)
+    )
+
+
+def test_structure_gate_sees_relative_model_import(tmp_path: Path, monkeypatch) -> None:
+    probe = _model_neutral_probe(tmp_path, "from ..models import Klein\n")
+    assert "mmtrainer.models" in imported_modules(probe)
+    monkeypatch.setattr(check_structure, "REQUIRED_COMPONENT_PATHS", ())
+    monkeypatch.setattr(check_structure, "FORBIDDEN_DIRECTORIES", ())
+    assert any(
+        v.startswith("model-neutral-imports-model:")
+        for v in audit_training_code(tmp_path)
+    )
+
+
+def test_structure_gate_sees_relative_import_alias(tmp_path: Path) -> None:
+    probe = _model_neutral_probe(tmp_path, "from .. import models\n")
+    assert "mmtrainer.models" in imported_modules(probe)
+
 
 
 def test_nn_flow_schedules_fsdp2_and_lora_moe() -> None:
@@ -213,9 +252,23 @@ def test_model_adapters_and_registry_wiring() -> None:
         cls = registries.objectives.resolve(entry.plugin_id)
         assert callable(cls.resolve_objective_fn())
 
+    # Catalog reward ids that still point at the generic CallableRewardScorer
+    # without a callable must fail closed: silently returning the scalar
+    # fallback for every sample would train RL on a constant reward.
+    unimplemented_reward_backends = {
+        "hpsv3pp",
+        "pickscore",
+        "rational_rewards",
+        "edit_r1_mllm",
+        "professional_ocr",
+    }
     for entry in registries.rewards.entries():
         cls = registries.rewards.resolve(entry.plugin_id)
         plugin = cls(ComponentSpec(plugin_id=entry.plugin_id))
+        if entry.plugin_id in unimplemented_reward_backends:
+            with pytest.raises(QualificationError):
+                plugin.build_scorer(default_score=0.75)
+            continue
         scorer = plugin.build_scorer(default_score=0.75)
         assert scorer(["sample"]) == [0.75]
 

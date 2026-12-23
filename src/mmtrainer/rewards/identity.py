@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
@@ -161,6 +162,18 @@ class IdentityScorer:
         self.default_score = float(default_score)
         self.config = kwargs
 
+    def _warn_default_fallback(self, count: int) -> None:
+        # default_score is a deliberate fallback, but a zero fallback silently
+        # contributes zero reward during RL, so surface it instead of hiding it.
+        if self.default_score != 0.0:
+            return
+        warnings.warn(
+            "unsupported reward sample format; default_score=0.0 returned for "
+            f"{count} samples, which silently contributes zero reward",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
     def score_embeddings(
         self,
         pred_embeddings: torch.Tensor,
@@ -269,6 +282,7 @@ class IdentityScorer:
             return self._score_dict_embeddings(samples)
         if "pred_faces" in first or "image" in first:
             return self._score_dict_faces(samples)
+        self._warn_default_fallback(len(samples))
         return [float(self.default_score) for _ in samples]
 
     def _score_face_pairs(
@@ -322,6 +336,7 @@ class IdentityScorer:
             and self.target_embedding is not None
         ):
             return self._score_tuple_single(samples)
+        self._warn_default_fallback(len(samples))
         return [float(self.default_score) for _ in samples]
 
     def __call__(self, samples: Sequence[Any]) -> list[float]:
@@ -340,4 +355,5 @@ class IdentityScorer:
             preds_t = torch.stack(list(samples))
             scores = self.score_embeddings(preds_t, self.target_embedding)
             return [float(s.item()) for s in scores.view(-1)]
+        self._warn_default_fallback(len(samples))
         return [float(self.default_score) for _ in samples]

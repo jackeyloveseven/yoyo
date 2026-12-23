@@ -54,7 +54,10 @@ class QwenDpoBatch:
 
 def encode_vae_image(vae: Any, images: torch.Tensor, weight_dtype: torch.dtype) -> torch.Tensor:
     pixel_values = images.unsqueeze(2).to(dtype=weight_dtype)
-    latents = vae.encode(pixel_values).latent_dist.sample()
+    latent_dist = vae.encode(pixel_values).latent_dist
+    # mode() keeps encoding deterministic: sample() draws fresh VAE noise on every
+    # call, so DPO win/lose latents would be different noise draws of the same image.
+    latents = latent_dist.mode() if hasattr(latent_dist, "mode") else latent_dist.sample()
     latents_mean = torch.tensor(
         vae.config.latents_mean, device=latents.device, dtype=latents.dtype
     ).view(1, vae.config.z_dim, 1, 1, 1)
@@ -84,6 +87,33 @@ def encode_qwen_prompt(
 def pack_qwen_latents(pipeline: Any, latents: torch.Tensor) -> torch.Tensor:
     batch_size, channels, _, height, width = latents.shape
     return pipeline._pack_latents(latents, batch_size, channels, height, width)
+
+
+def _require_matching_latent_shapes(
+    *,
+    target: torch.Tensor | None = None,
+    control: torch.Tensor | None = None,
+    win: torch.Tensor | None = None,
+    lose: torch.Tensor | None = None,
+) -> None:
+    # img_shapes is derived from one stream and replicated to every stream, so a
+    # differing spatial shape silently desynchronizes MSRoPE position indices.
+    named = {
+        name: value
+        for name, value in (
+            ("target", target),
+            ("control", control),
+            ("win", win),
+            ("lose", lose),
+        )
+        if value is not None
+    }
+    shapes = {name: tuple(value.shape) for name, value in named.items()}
+    if len(set(shapes.values())) > 1:
+        raise ValueError(
+            "all latent streams must share one spatial shape; mismatched streams "
+            f"desynchronize MSRoPE position indices and silently cause ghosting: {shapes}"
+        )
 
 
 def _qwen_shape_metadata(
@@ -117,6 +147,7 @@ def prepare_qwen_sft_batch(
         target_latents = encode_vae_image(vae, target_tensors, weight_dtype)
         control_latents = encode_vae_image(vae, control_tensors, weight_dtype)
 
+    _require_matching_latent_shapes(control=control_latents, target=target_latents)
     sample = flow_sample(target_latents, sigmas=sigmas)
     packed_noisy = pack_qwen_latents(pipeline, sample.noisy_latents)
     packed_control = pack_qwen_latents(pipeline, control_latents)
@@ -157,6 +188,9 @@ def prepare_qwen_dpo_batch(
         lose_latents = encode_vae_image(vae, lose_tensors, weight_dtype)
         control_latents = encode_vae_image(vae, control_tensors, weight_dtype)
 
+    _require_matching_latent_shapes(
+        win=win_latents, lose=lose_latents, control=control_latents
+    )
     win_sample, lose_sample = paired_flow_samples(win_latents, lose_latents)
     packed_win = pack_qwen_latents(pipeline, win_sample.noisy_latents)
     packed_lose = pack_qwen_latents(pipeline, lose_sample.noisy_latents)

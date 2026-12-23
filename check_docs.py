@@ -21,34 +21,44 @@ EXCLUDED_DIRECTORY_NAMES = frozenset(
         "__pycache__",
         "build",
         "dist",
-        "htmlcov",
-        "logs",
         "node_modules",
-        "output",
-        "outputs",
         "source_snapshots",
         "third_party",
-        "venv",
     }
 )
 IMPORTED_SOURCE_ROOTS = frozenset({"gemma4_vlm", "krea2_edit_runtime", "yuzihao_diffsynth"})
 FORBIDDEN_BASENAMES = frozenset({"AGENT_HANDOFF.md", "CURRENT_STATUS.md", "TODO.md"})
-FORBIDDEN_HOME_PATH = re.compile(r"/(?:home/(?:jackeylove|ubuntu)|Users)/")
+FORBIDDEN_HOME_PATH = re.compile(r"/(?:home/(?:jackeylove|ubuntu|items)|Users)/")
 INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 REFERENCE_LINK = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)", re.MULTILINE)
 SECOND_LEVEL_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
 FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 CODE_FENCE = re.compile(r"```.*?```", re.DOTALL)
 WORD_TOKEN = re.compile(r"[A-Za-z0-9_\u4e00-\u9fff]+")
+PROMO_FILM_OUTPUT_GLOBS = (
+    "site/promo/film/out/seg_*.mp4",
+    "site/promo/film/out/still_*.png",
+    "site/promo/film/out/preview_720.mp4",
+    "site/promo/film/out/visual_*.mp4",
+)
+FFMPEG_CONCAT_LINE = re.compile(r"^file '[^']+[.]mp4'$")
 
-MAX_DOCUMENTS = 65
-MAX_TOTAL_LINES = 2_200
+MAX_DOCUMENTS = 62
+MAX_TOTAL_LINES = 2_300
 MAX_FILE_LINES = 500
 DUPLICATE_TOKEN_WINDOW = 50
 
 
 def _is_document(path: Path) -> bool:
     return path.suffix.lower() in DOCUMENT_SUFFIXES or path.name == "README"
+
+
+def _is_ffmpeg_concat_list(path: Path) -> bool:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    return bool(lines) and all(FFMPEG_CONCAT_LINE.fullmatch(line) for line in lines)
 
 
 def _is_excluded(root: Path, path: Path) -> bool:
@@ -60,8 +70,13 @@ def _is_excluded(root: Path, path: Path) -> bool:
     if len(relative.parts) > 2 and relative.parts[0] == "imported":
         if relative.parts[1] in IMPORTED_SOURCE_ROOTS:
             return True
-    # 宣传片渲染输出(seg_*/list_*.txt)是构建产物,不是受维护的文档面
-    return relative.parts[:4] == ("site", "promo", "film", "out")
+    if len(relative.parts) == 5 and relative.parts[:4] == ("site", "promo", "film", "out"):
+        if any(relative.match(pattern) for pattern in PROMO_FILM_OUTPUT_GLOBS):
+            return True
+        name = relative.name
+        if name.startswith("list_") and name.endswith(".txt"):
+            return _is_ffmpeg_concat_list(path)
+    return False
 
 
 def document_paths(root: Path) -> tuple[Path, ...]:

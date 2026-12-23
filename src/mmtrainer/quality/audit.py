@@ -15,12 +15,12 @@ PLUGIN_FILE_LINES = 1_200
 FUNCTION_LINES = 120
 FUNCTION_ARGS = 8
 CYCLOMATIC_COMPLEXITY = 15
-NON_TEST_LOC_BUDGET = 103_748
+NON_TEST_LOC_BUDGET = 11_500
 DUPLICATE_TOKEN_WINDOW = 50
-CORE_DIRECTORIES = frozenset({"config", "engine", "interfaces", "quality", "registry", "runtime"})
+CORE_DIRECTORIES = frozenset({"compose", "config", "engine", "interfaces", "quality", "registry", "runtime"})
 PLUGIN_DIRECTORIES = frozenset({"algorithms", "datasets", "models", "nn", "plugins", "rewards"})
 FORBIDDEN_IMPORTS = frozenset({"paramiko", "subprocess"})
-HOME_PATH = re.compile(r"/home/(?:ubuntu|jackeylove)/")
+HOME_PATH = re.compile(r"/home/(?:ubuntu|jackeylove|items)/")
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,39 @@ def _module_name(source_root: Path, path: Path) -> str:
     return ".".join((source_root.name, *parts))
 
 
+def _module_scope_nodes(tree: ast.Module) -> list[ast.AST]:
+    # Only code executed at import time: descend into If/Try/With blocks, but not
+    # into function or class bodies. A lazy import inside a function is not a
+    # static dependency edge.
+    pending = list(tree.body)
+    nodes: list[ast.AST] = []
+    while pending:
+        node = pending.pop()
+        nodes.append(node)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue  # class bodies run at import time, so descend into them
+        pending.extend(ast.iter_child_nodes(node))
+    return nodes
+
+
 def _internal_imports(tree: ast.Module) -> set[str]:
+    imports: set[str] = set()
+    for node in _module_scope_nodes(tree):
+        if isinstance(node, ast.Import):
+            imports.update(alias.name for alias in node.names if alias.name.startswith("mmtrainer"))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.startswith("mmtrainer"):
+                imports.add(node.module)
+    return imports
+
+
+def _all_internal_imports(tree: ast.Module) -> set[str]:
+    """Every internal import in the file (including function-local ones).
+
+    The module-scope graph is only for import-time dependency cycles; the
+    cross-model-import rule must see lazy imports too, or a def-wrapped import
+    would silently bypass the layering rule.
+    """
     imports: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -198,6 +230,17 @@ def _duplicate_windows(files: tuple[Path, ...]) -> list[tuple[Path, Path]]:
     return sorted(duplicates)
 
 
+def _module_level_imports(tree: ast.Module) -> set[str]:
+    # Imports executed at module load; function-local imports stay lazy.
+    names: set[str] = set()
+    for node in _module_scope_nodes(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+    return {name.split(".")[0] for name in names}
+
+
 def _import_violations(
     relative: Path,
     tree: ast.Module,
@@ -212,8 +255,9 @@ def _import_violations(
             if forbidden:
                 violations.append(f"forbidden-runtime-import:{relative}:{','.join(forbidden)}")
         elif isinstance(node, ast.ImportFrom) and node.module:
-            argparse_imported |= node.module == "argparse"
-            if node.module in FORBIDDEN_IMPORTS:
+            top_module = node.module.split(".", 1)[0]
+            argparse_imported |= top_module == "argparse"
+            if top_module in FORBIDDEN_IMPORTS:
                 violations.append(f"forbidden-runtime-import:{relative}:{node.module}")
     return violations, argparse_imported
 
@@ -249,16 +293,24 @@ def _is_broad_handler(node: ast.ExceptHandler) -> bool:
     )
 
 
+def _is_sys_path_attribute(node: ast.AST) -> bool:
+    # Matches the AST attribute shape sys.path.
+    return (
+        isinstance(node, ast.Attribute) and node.attr == "path"
+        and isinstance(node.value, ast.Name) and node.value.id == "sys"
+    )
+
+
 def _has_sys_path_mutation(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
+        if isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add):
+            if _is_sys_path_attribute(node.target):
+                return True
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
-        if node.func.attr not in {"append", "insert"}:
+        if node.func.attr not in {"append", "insert", "extend"}:
             continue
-        owner = node.func.value
-        if not isinstance(owner, ast.Attribute) or owner.attr != "path":
-            continue
-        if isinstance(owner.value, ast.Name) and owner.value.id == "sys":
+        if _is_sys_path_attribute(node.func.value):
             return True
     return False
 
@@ -281,6 +333,9 @@ def _audit_file(
         violations.append(f"sys-path-mutation:{relative}")
     import_violations, argparse_imported = _import_violations(relative, tree)
     violations.extend(import_violations)
+    is_core_module = len(relative.parts) > 1 and relative.parts[1] in CORE_DIRECTORIES
+    if is_core_module and "torch" in _module_level_imports(tree):
+        violations.append(f"core-top-level-torch:{relative}")
     violations.extend(_function_violations(relative, tree))
     for node in ast.walk(tree):
         if isinstance(node, ast.ExceptHandler) and _is_broad_handler(node):
@@ -322,12 +377,13 @@ def audit_source_tree(source_root: str | Path) -> QualityReport:
     graph = _dependency_graph(root, parsed)
     for cycle in _cycles(graph):
         violations.append("dependency-cycle:" + ",".join(cycle))
-    for module, imports in graph.items():
+    for path, tree in parsed.items():
+        module = _module_name(root, path)
         if not module.startswith("mmtrainer.models."):
             continue
         owner = module.split(".", 2)[2].split(".", 1)[0]
         exempt = MODEL_FAMILY_EXEMPTIONS.get(owner, frozenset())
-        for imported in imports:
+        for imported in _all_internal_imports(tree):
             if imported.startswith("mmtrainer.models."):
                 target = imported.split(".", 2)[2].split(".", 1)[0]
                 if target != owner and target not in exempt:

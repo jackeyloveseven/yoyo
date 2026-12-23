@@ -8,6 +8,11 @@ from typing import Literal
 
 BackboneProfile = Literal["kio", "sirius", "sensenova"]
 
+# Single source for the advantage scale: the weight builder and the fitting loss both
+# multiply by it, so two literals drifting apart would silently change the effective
+# advantage clipping without any test noticing.
+DEFAULT_ADVANTAGE_SCALE = 5.0
+
 
 @dataclass(frozen=True)
 class DiffusionOPSDConfig:
@@ -23,7 +28,7 @@ class DiffusionOPSDConfig:
     target_steps: int = 2
     target_step_multiplier: float = 1.0
     branch_beta: float = 1.0
-    advantage_scale: float = 5.0
+    advantage_scale: float = DEFAULT_ADVANTAGE_SCALE
     reward_std_epsilon: float = 1e-4
     gradient_epsilon: float = 1e-12
     residual_epsilon: float = 1e-5
@@ -75,4 +80,9 @@ def diffusion_opsd_defaults(
     return replace(base, **overrides)
 
 
-__all__ = ["BackboneProfile", "DiffusionOPSDConfig", "diffusion_opsd_defaults"]
+__all__ = [
+    "BackboneProfile",
+    "DEFAULT_ADVANTAGE_SCALE",
+    "DiffusionOPSDConfig",
+    "diffusion_opsd_defaults",
+]

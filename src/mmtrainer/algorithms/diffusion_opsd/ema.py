@@ -66,6 +66,10 @@ class EMAParameterStore:
             source = current[name]
             if source.shape != destination.shape:
                 raise ValueError(f"EMA parameter shape changed: {name}")
+            if not torch.isfinite(source).all():
+                # A NaN/Inf parameter would be absorbed into the snapshot and then
+                # restored into the model by copy_to; reject it here instead.
+                raise ValueError(f"EMA parameter {name} must be finite")
             destination.mul_(retention).add_(
                 source.detach().to(device=destination.device, dtype=destination.dtype),
                 alpha=1.0 - retention,
@@ -81,6 +85,8 @@ class EMAParameterStore:
             source = self._values[name]
             if source.shape != destination.shape:
                 raise ValueError(f"EMA restore parameter shape changed: {name}")
+            if not torch.isfinite(source).all():
+                raise ValueError(f"EMA snapshot parameter {name} must be finite")
             destination.copy_(source.to(device=destination.device, dtype=destination.dtype))
 
     def state_dict(self) -> dict[str, Any]:
@@ -103,6 +109,9 @@ class EMAParameterStore:
             source = values[name]
             if not isinstance(source, Tensor) or source.shape != destination.shape:
                 raise ValueError(f"DiffusionOPSD EMA tensor is invalid: {name}")
+            # The online paths reject non-finite values; loading a checkpoint must too.
+            if not torch.isfinite(source).all():
+                raise ValueError(f"DiffusionOPSD EMA tensor contains non-finite values: {name}")
             destination.copy_(source.to(device=destination.device, dtype=destination.dtype))
         self.updates = updates
 

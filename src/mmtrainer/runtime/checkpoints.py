@@ -92,28 +92,32 @@ def import_v1_policy(
         raise CheckpointError(f"policy import output already exists: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", dir=destination.parent))
-    policy_path = staging / "policy.safetensors"
-    save_file(tensors, str(policy_path))
-    receipt = {
-        "schema_version": POLICY_IMPORT_SCHEMA,
-        "source_release": source_release,
-        "source_checkpoint_sha256": observed_sha256,
-        "source_format": payload.get("format"),
-        "source_state_key": state_key,
-        "model_plugin_id": model_plugin_id,
-        "policy_sha256": sha256_file(policy_path),
-        "tensor_count": len(tensors),
-        "resume_semantics": "policy_only_fork",
-        "optimizer_imported": False,
-        "ema_imported": False,
-        "history_imported": False,
-        "rng_imported": False,
-        "data_cursor_imported": False,
-    }
-    (staging / "receipt.json").write_bytes(canonical_json_bytes(receipt) + b"\n")
-    (staging / "COMPLETE").write_text(receipt["policy_sha256"] + "\n", encoding="utf-8")
-    os.replace(staging, destination)
-    return receipt
+    try:
+        policy_path = staging / "policy.safetensors"
+        save_file(tensors, str(policy_path))
+        receipt = {
+            "schema_version": POLICY_IMPORT_SCHEMA,
+            "source_release": source_release,
+            "source_checkpoint_sha256": observed_sha256,
+            "source_format": payload.get("format"),
+            "source_state_key": state_key,
+            "model_plugin_id": model_plugin_id,
+            "policy_sha256": sha256_file(policy_path),
+            "tensor_count": len(tensors),
+            "resume_semantics": "policy_only_fork",
+            "optimizer_imported": False,
+            "ema_imported": False,
+            "history_imported": False,
+            "rng_imported": False,
+            "data_cursor_imported": False,
+        }
+        (staging / "receipt.json").write_bytes(canonical_json_bytes(receipt) + b"\n")
+        (staging / "COMPLETE").write_text(receipt["policy_sha256"] + "\n", encoding="utf-8")
+        os.replace(staging, destination)
+        return receipt
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 class V2DirectoryCheckpointCodec:
@@ -145,7 +149,14 @@ class V2DirectoryCheckpointCodec:
         staging = Path(tempfile.mkdtemp(prefix=f".{path.name}.", dir=path.parent))
         try:
             state_path = staging / "state.json"
-            state_path.write_bytes(canonical_json_bytes(dict(state)) + b"\n")
+            try:
+                payload = canonical_json_bytes(dict(state))
+            except TypeError as exc:
+                raise CheckpointError(
+                    "checkpoint state must be JSON-serializable metadata; tensors "
+                    f"belong to the parameter payload, not the manifest: {exc}"
+                ) from exc
+            state_path.write_bytes(payload + b"\n")
             manifest = {
                 "schema_version": CHECKPOINT_SCHEMA,
                 "files": {"state.json": sha256_file(state_path)},
@@ -162,18 +173,28 @@ class V2DirectoryCheckpointCodec:
 class CompactParameterState:
     """Accelerator-compatible state holder that serializes only trainable or full BF16 weights."""
 
-    def __init__(self, accelerator: Any, model: Any, *, trainable_only: bool) -> None:
+    def __init__(
+        self,
+        accelerator: Any,
+        model: Any,
+        *,
+        trainable_only: bool,
+        dtype: Any | None = None,
+    ) -> None:
         self.accelerator = accelerator
         self.model = model
         self.trainable_only = trainable_only
+        # Callers running fp32 must be able to keep fp32; bf16 is only the default.
+        self.dtype = dtype
 
     def state_dict(self) -> dict[str, Any]:
         import torch
 
         raw_state = self.accelerator.get_state_dict(self.model)
+        dtype = self.dtype if self.dtype is not None else torch.bfloat16
         if not self.trainable_only:
             return {
-                name: tensor.detach().cpu().to(dtype=torch.bfloat16)
+                name: tensor.detach().cpu().to(dtype=dtype)
                 for name, tensor in raw_state.items()
             }
         unwrapped = self.accelerator.unwrap_model(self.model)
@@ -181,7 +202,7 @@ class CompactParameterState:
             name for name, param in unwrapped.named_parameters() if param.requires_grad
         }
         return {
-            name: tensor.detach().cpu().to(dtype=torch.bfloat16)
+            name: tensor.detach().cpu().to(dtype=dtype)
             for name, tensor in raw_state.items()
             if name in trainable_names
         }

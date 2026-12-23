@@ -12,6 +12,9 @@ SUPPORTED_WORLD_SIZES = (1, 2, 4, 8, 16, 24, 32)
 GPUS_PER_NODE = 8
 MODEL_FAMILY_WRAP_CLASSES: dict[str, tuple[str, ...]] = {
     "qwen_image": ("QwenImageTransformerBlock",),
+    # ADR 0006: the 2.x edit adapter reuses the qwen-image VAE/pack/forward
+    # protocol, so it must auto-wrap on the same transformer block class.
+    "qwen_image_edit_2x": ("QwenImageTransformerBlock",),
     "klein": ("Flux2TransformerBlock", "Flux2SingleTransformerBlock"),
     "krea2": ("SingleStreamBlock",),
     "firered": ("QwenImageTransformerBlock",),
@@ -35,7 +38,8 @@ def _validate_topology_inputs(
     if model_family not in MODEL_FAMILY_WRAP_CLASSES:
         raise ValueError(
             f"unknown model family {model_family!r}; "
-            f"choose from {sorted(MODEL_FAMILY_WRAP_CLASSES)}"
+            f"choose from {sorted(MODEL_FAMILY_WRAP_CLASSES)}, or register the "
+            "family via register_fsdp2_wrap_classes(family, block_class_names)"
         )
     if world_size not in SUPPORTED_WORLD_SIZES:
         raise ValueError(f"world_size must be one of {SUPPORTED_WORLD_SIZES}")

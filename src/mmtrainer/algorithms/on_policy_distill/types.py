@@ -76,8 +76,9 @@ def _optional_sample_weight(
 ) -> Tensor:
     """可选逐样本权重:缺省返回全 1,否则委托 LCM 的 ``_sample_weight`` 校验。"""
     if value is None:
+        weight_shape = tuple(size for i, size in enumerate(reference.shape) if i not in dims)
         return torch.ones(
-            reference.shape[0],
+            weight_shape,
             device=reference.device,
             dtype=working_dtype(reference),
         )

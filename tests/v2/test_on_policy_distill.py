@@ -133,3 +133,17 @@ def test_non_finite_inputs_raise() -> None:
     bad_sigma[1] = float("inf")
     with pytest.raises(ValueError, match="sigma"):
         on_policy_distill_loss(_inputs(x_t, velocity, teacher_x0, bad_sigma))
+
+
+def test_multidim_leading_shape_and_sigma_endpoints() -> None:
+    """多维前置维度下缺省 sample_weight 与 sigma in [0, 1] 端点均可正常计算。"""
+    x_t = torch.ones((2, 3, 4, 2, 2))
+    velocity = torch.full((2, 3, 4, 2, 2), 0.5)
+    teacher = torch.zeros((2, 3, 4, 2, 2))
+    sigma = torch.tensor([0.0, 1.0])
+    result = on_policy_distill_loss(
+        _inputs(x_t, velocity, teacher, sigma),
+        OnPolicyDistillConfig(event_dims=3),
+    )
+    assert result.per_sample_loss.shape == (2, 3)
+    assert torch.isfinite(result.total_loss)

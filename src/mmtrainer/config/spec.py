@@ -66,6 +66,9 @@ def _looks_like_location(value: str) -> bool:
         value.startswith(("/", "~", "\\"))
         or ".." in Path(value).parts
         or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value) is not None
+        # Windows drive-letter paths (C:\\x, D:/x) are absolute too; a bare
+        # alpha prefix check keeps 12:30 style times out of this rule.
+        or (len(value) > 1 and value[1] == ":" and value[0].isalpha())
     )
 
 
@@ -114,7 +117,7 @@ class LifecycleSpec(StrictModel):
 class QualificationSpec(StrictModel):
     launch_enabled: bool = False
     promotion_qualified: bool = False
-    runtime_receipt_sha256: str | None = None
+    runtime_receipt_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
     @model_validator(mode="after")
     def validate_receipt(self) -> QualificationSpec:

@@ -403,3 +403,23 @@ def test_gaussian_mean_kl_half_precision_upcasting(dtype: torch.dtype) -> None:
     kl = gaussian_mean_kl(p_mean, r_mean, std)
     assert kl.dtype == torch.float32
     assert kl.item() == pytest.approx(0.5, abs=1e-5)
+
+
+def test_isotropic_gaussian_log_prob_rejects_nan_std() -> None:
+    """NaN std must raise instead of silently producing a NaN log-probability."""
+    value = torch.zeros(1, 1, 2, 1)
+    mean = torch.zeros_like(value)
+    std = torch.full((1, 1, 2, 1), float("nan"))
+
+    with pytest.raises(ValueError, match="std must be finite and positive"):
+        isotropic_gaussian_log_prob(value, mean, std)
+
+
+def test_gaussian_mean_kl_rejects_inf_std() -> None:
+    """Infinite std must raise instead of silently producing a degenerate KL."""
+    policy_mean = torch.zeros(1, 1, 2, 1)
+    ref_mean = torch.ones_like(policy_mean)
+    std = torch.full((1, 1, 2, 1), float("inf"))
+
+    with pytest.raises(ValueError, match="std must be finite and positive"):
+        gaussian_mean_kl(policy_mean, ref_mean, std)

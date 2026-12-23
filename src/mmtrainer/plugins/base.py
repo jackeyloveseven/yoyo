@@ -124,7 +124,18 @@ class CatalogRewardBackend(CatalogPlugin):
     def build_scorer(self, **kwargs: Any) -> Any:
         scorer_cls = self.resolve_scorer()
         merged = {**self.component.config, **kwargs}
-        return scorer_cls(**merged) if isinstance(scorer_cls, type) else scorer_cls
+        scorer = scorer_cls(**merged) if isinstance(scorer_cls, type) else scorer_cls
+        # Fail closed: six catalog reward ids point at the generic
+        # CallableRewardScorer with no callable bound to it, so every reward would
+        # silently come back as the scalar fallback (0.0) and RL would train on a
+        # constant signal. Only the explicit "none" backend may stay unimplemented.
+        if self.plugin_id != "none" and getattr(scorer, "fn", object()) is None:
+            raise QualificationError(
+                f"reward backend {self.plugin_id!r} has no scorer implementation; "
+                "its config only carries a scalar fallback, which would make every "
+                "reward silently zero. Register a real scorer before use."
+            )
+        return scorer
 
     def score(self, samples: Sequence[Any], context: PluginContext) -> Any:
         del samples, context

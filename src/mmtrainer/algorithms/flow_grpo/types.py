@@ -71,7 +71,14 @@ def _resolved_mask(mask: Tensor | None, prefix: tuple[int, ...], device: Any) ->
 def _validate_trajectory_values(
     timesteps: Tensor,
     transition_std: Tensor,
+    states: Tensor | None = None,
+    next_states: Tensor | None = None,
 ) -> None:
+    # states/next_states were never checked: a NaN latent flows into the velocity
+    # target and only fails later inside the PPO finiteness guard.
+    for name, value in (("states", states), ("next_states", next_states)):
+        if value is not None and value.numel() and not torch.isfinite(value).all():
+            raise ValueError(f"{name} must contain only finite values")
     if transition_std.numel() and not torch.isfinite(transition_std).all():
         raise ValueError("transition_std must contain only finite values")
     if transition_std.numel() and bool((transition_std < 0).any()):
@@ -123,7 +130,9 @@ class TrajectoryBatch:
         )
         mask = _resolved_mask(self.deterministic_mask, prefix, self.states.device)
         object.__setattr__(self, "deterministic_mask", mask)
-        _validate_trajectory_values(self.timesteps, self.transition_std)
+        _validate_trajectory_values(
+            self.timesteps, self.transition_std, self.states, self.next_states
+        )
         _validate_trajectory_devices(
             self.states,
             self.next_states,

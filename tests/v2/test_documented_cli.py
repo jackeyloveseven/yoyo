@@ -80,6 +80,10 @@ def _parses(command: str) -> tuple[bool, str]:
         argv = shlex.split(command)[1:]
     except ValueError as exc:
         return False, f"无法 shlex: {exc}"
+    if any(token in ("--help", "-h", "--version") for token in argv):
+        # argparse exits 0 for help/version before validating the remaining flags,
+        # so a bogus command would look valid; refuse to grade such commands.
+        return False, "命令含 --help/-h/--version,无法核验其余参数"
     stderr = io.StringIO()
     with contextlib.redirect_stderr(stderr):
         try:

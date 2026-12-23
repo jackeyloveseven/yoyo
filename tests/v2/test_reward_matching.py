@@ -141,11 +141,10 @@ def test_awm_closed_form_exact_zero_loss() -> None:
     assert metrics.policy_loss.item() == pytest.approx(0.0, abs=1e-7)
     assert metrics.policy_mse.abs().max().item() == pytest.approx(0.0, abs=1e-7)
     assert metrics.old_mse.abs().max().item() == pytest.approx(0.0, abs=1e-7)
-    assert (
-        metrics.ratio.item()
-        if metrics.ratio.ndim == 0
-        else metrics.ratio.mean().item() == pytest.approx(1.0, abs=1e-6)
-    )
+    # ratio = exp(weight * log_ratio); when policy == old it must be 1 everywhere,
+    # and reshape(-1) keeps the 0-dim case covered instead of turning it into a
+    # bare truthiness check.
+    assert metrics.ratio.reshape(-1).mean().item() == pytest.approx(1.0, abs=1e-6)
     assert metrics.clipped_ratio.mean().item() == pytest.approx(1.0, abs=1e-6)
     assert metrics.clip_fraction.item() == pytest.approx(0.0, abs=1e-7)
     assert metrics.approx_kl.item() == pytest.approx(0.0, abs=1e-7)

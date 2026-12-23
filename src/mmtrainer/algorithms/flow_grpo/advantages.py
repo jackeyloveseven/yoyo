@@ -36,6 +36,15 @@ def group_relative_advantages(
         raise TypeError("rewards must be a floating-point torch.Tensor")
     if rewards.ndim != 2:
         raise ValueError(f"rewards must have shape [batch, group], got {tuple(rewards.shape)}")
+    if rewards.shape[1] < 2:
+        raise ValueError(
+            "rewards must contain at least two samples per group; a single-sample "
+            "group has zero variance and silently yields all-zero advantages"
+        )
+    if rewards.numel() and not torch.isfinite(rewards).all():
+        # A NaN reward becomes a NaN advantage and only surfaces much later inside
+        # PPO's finiteness guard, far from the real cause.
+        raise ValueError("rewards must contain only finite values")
     if std_floor <= 0:
         raise ValueError("std_floor must be positive")
     if clip_value is not None and clip_value <= 0:

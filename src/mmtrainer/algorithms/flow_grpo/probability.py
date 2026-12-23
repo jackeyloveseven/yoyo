@@ -55,8 +55,11 @@ def _safe_std(std: Tensor, deterministic_mask: Tensor, eps: float) -> Tensor:
     if eps <= 0:
         raise ValueError("eps must be positive")
     mask = deterministic_mask.reshape(*deterministic_mask.shape, *([1] * (std.ndim - 3)))
-    if ((std <= 0) & ~mask).any():
-        raise ValueError("std must be positive for non-deterministic transitions")
+    # NaN comparisons are always False, so a NaN std would pass a bare (std <= 0)
+    # check and turn every log-prob (and the PPO ratio) into NaN.
+    bad_std = (std <= 0) | ~torch.isfinite(std)
+    if (bad_std & ~mask).any():
+        raise ValueError("std must be finite and positive for non-deterministic transitions")
     return torch.where(mask, torch.ones_like(std), std.clamp_min(eps))
 
 

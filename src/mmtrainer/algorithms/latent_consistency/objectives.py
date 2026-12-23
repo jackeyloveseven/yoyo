@@ -43,6 +43,9 @@ class LCMConsistencyMetrics:
 
 def _pseudo_huber(delta: Tensor, huber_c: float) -> Tensor:
     """伪 Huber ``sqrt(delta^2 + c^2) - c``;``c == 0`` 时退化为 ``|delta|``。"""
+    if huber_c == 0:
+        # sqrt(d^2) 在 d=0 处反向是 0/0=NaN;abs() 的次梯度在那里安全地取 0。
+        return delta.abs()
     return torch.sqrt(delta.square() + huber_c**2) - huber_c
 
 

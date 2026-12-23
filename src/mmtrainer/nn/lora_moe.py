@@ -83,7 +83,23 @@ def validate_lora_moe_config(config: NativeLoRAMoEConfig) -> NativeLoRAMoEConfig
         raise ValueError("top_k is outside the route count")
     if not math.isfinite(config.temperature) or config.temperature <= 0:
         raise ValueError("temperature must be positive")
+    _validate_route_prior(config)
     return config
+
+
+def _validate_route_prior(config: NativeLoRAMoEConfig) -> None:
+    # A zero or negative prior makes log(prior) -inf and silently turns the
+    # balance loss into NaN, so reject it at construction time.
+    prior_values = config.route_prior
+    if prior_values is None:
+        return
+    if len(prior_values) != len(config.route_names):
+        raise ValueError("route_prior length must match the route count")
+    if any(not math.isfinite(prior) or prior <= 0 for prior in prior_values):
+        raise ValueError(
+            "route_prior entries must be positive and finite; a zero prior "
+            "makes log(prior) -inf and silently turns the balance loss into NaN"
+        )
 
 
 class NativeLoRARouter(nn.Module):
@@ -188,8 +204,11 @@ class NativeLoRARouter(nn.Module):
             + time_features[:, None, :]
             + self.group_embedding[None, :, :]
         )
-        logits = (self.gate(fused) + self.route_prior.log().reshape(1, 1, -1)) / (
-            self.config.temperature
+        # Temperature belongs to the learned gate only. Dividing the log-prior too
+        # would make the routing prior p^(1/T) while auxiliary_loss still targets p,
+        # so the balance term would fight the gate at any T != 1.
+        logits = self.gate(fused) / self.config.temperature + self.route_prior.log().reshape(
+            1, 1, -1
         )
         probabilities = torch.softmax(logits, dim=-1)
         if self.training and self.config.router_noise and self.config.top_k == 1:

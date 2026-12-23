@@ -15,6 +15,7 @@ import torch
 from torch import Tensor
 
 from mmtrainer.algorithms.common import rectified_flow_clean_output, require_float_finite
+from mmtrainer.algorithms.diffusion_opsd.config import DEFAULT_ADVANTAGE_SCALE
 
 EventDims = int | Sequence[int] | None
 RewardFn = Callable[[Tensor], Tensor]
@@ -81,12 +82,17 @@ class DiffusionOPSDWeights:
 def group_normalized_endpoint_weights(
     raw_rewards: Tensor,
     *,
-    advantage_scale: float = 5.0,
+    advantage_scale: float = DEFAULT_ADVANTAGE_SCALE,
     epsilon: float = 1e-4,
     global_mean: Tensor | None = None,
     global_std: Tensor | None = None,
 ) -> DiffusionOPSDWeights:
-    """Eq. 5: per-prompt centering with one global rollout-batch std."""
+    """Eq. 5: per-prompt centering with one global rollout-batch std.
+
+    Without global_mean/global_std the moments come from this batch only, so
+    distributed callers must pass all-reduced moments to keep weights comparable
+    across ranks.
+    """
 
     require_float_finite("raw_rewards", raw_rewards)
     if raw_rewards.ndim != 2 or raw_rewards.shape[1] < 2:
@@ -233,7 +239,7 @@ class DiffusionOPSDFittingInputs:
 @dataclass(frozen=True)
 class DiffusionOPSDFittingConfig:
     branch_beta: float = 1.0
-    advantage_scale: float = 5.0
+    advantage_scale: float = DEFAULT_ADVANTAGE_SCALE
     residual_epsilon: float = 1e-5
     event_dims: EventDims = None
 

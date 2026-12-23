@@ -24,6 +24,11 @@ def _validate_schedule_params(
         raise ValueError(f"unsupported schedule: {kind}")
     if not 0 < wsd_decay_ratio <= 1:
         raise ValueError("wsd_decay_ratio must be within (0, 1]")
+    if kind == "wsd" and warmup_steps > int(total_steps * (1.0 - wsd_decay_ratio)):
+        raise ValueError(
+            "warmup_steps must not extend into the wsd decay window; the LR "
+            "would jump discontinuously at the warmup boundary"
+        )
 
 
 def lr_multiplier(
@@ -36,12 +41,13 @@ def lr_multiplier(
 ) -> float:
     """Return the exact warmup/cosine or warmup-stable-decay LR multiplier."""
     _validate_schedule_params(total_steps, warmup_steps, kind, wsd_decay_ratio)
+    step = max(step, 0)
     if warmup_steps and step < warmup_steps:
         return step / warmup_steps
-    if kind == "constant":
-        return 1.0
     if step >= total_steps:
         return 0.0
+    if kind == "constant":
+        return 1.0
     if kind == "wsd":
         decay_start = int(total_steps * (1.0 - wsd_decay_ratio))
         if step < decay_start:

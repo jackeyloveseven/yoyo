@@ -15,7 +15,7 @@ The v2 gate enforces:
 - no repeated normalized 50-token production window;
 - one argparse boundary, no `sys.path` mutation, home path, SSH/process-control import,
   broad fallback, production dependency cycle, or forbidden directory (`scripts/` included);
-- active non-test Python at most 103,748 lines, with a non-increasing budget.
+- active non-test Python at most 11,500 lines, with a non-increasing budget.
 
 Adding a recipe changes data. Adding a model, objective, dataset, or reward changes
 a lazy registry entry and plugin, not the engine. Keep algorithm-specific Protocols;

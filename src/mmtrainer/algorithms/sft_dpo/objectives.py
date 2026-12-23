@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import math
+
 import torch
 import torch.nn.functional as F
 
@@ -68,6 +70,11 @@ def flow_sft_loss(
         raise ValueError(
             f"sample_weights shape {tuple(weights.shape)} != batch {tuple(errors.shape)}"
         )
+    if not torch.isfinite(weights).all():
+        raise ValueError("sample_weights must be finite")
+    if bool((weights < 0).any()):
+        # A negative weight silently flips that sample's gradient direction.
+        raise ValueError("sample_weights must be non-negative")
     return (errors * weights).mean()
 
 
@@ -113,21 +120,27 @@ def flow_dpo_loss(
     sft_anchor_weight: float = 0.0,
 ) -> FlowDpoLoss:
     """Compute flow-matching DPO loss with optional SFT anchor regularization."""
-    if beta <= 0:
-        raise ValueError("beta must be positive")
-    if sft_anchor_weight < 0:
-        raise ValueError("sft_anchor_weight must be non-negative")
+    # nan <= 0 and nan < 0 are both False, so a bare comparison lets nan through
+    # and silently turns the whole DPO loss into nan.
+    if not math.isfinite(beta) or beta <= 0:
+        raise ValueError("beta must be finite and positive")
+    if not math.isfinite(sft_anchor_weight) or sft_anchor_weight < 0:
+        raise ValueError("sft_anchor_weight must be finite and non-negative")
     p_chosen = per_sample_mse(policy_chosen, chosen_target)
     p_rejected = per_sample_mse(policy_rejected, rejected_target)
-    r_chosen = per_sample_mse(reference_chosen, chosen_target)
-    r_rejected = per_sample_mse(reference_rejected, rejected_target)
+    # Reference targets must not receive gradient; without detach the reference
+    # branch is differentiated a second time (and shared params would leak).
+    r_chosen = per_sample_mse(reference_chosen.detach(), chosen_target)
+    r_rejected = per_sample_mse(reference_rejected.detach(), rejected_target)
     logits = -0.5 * beta * ((p_chosen - r_chosen) - (p_rejected - r_rejected))
     dpo = -F.logsigmoid(logits).mean()
+    # Diagnostic only, but it must not keep the reference branch differentiable:
+    # an accidental backward() on this value would re-backprop the reference.
     ref_mse = (
         0.5
         * (
-            per_sample_mse(policy_chosen, reference_chosen)
-            + per_sample_mse(policy_rejected, reference_rejected)
+            per_sample_mse(policy_chosen, reference_chosen.detach())
+            + per_sample_mse(policy_rejected, reference_rejected.detach())
         ).mean()
     )
     sft_anchor = p_chosen.mean()

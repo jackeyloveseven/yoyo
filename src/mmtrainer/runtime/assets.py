@@ -27,6 +27,20 @@ class AssetResolver(Protocol):
     def resolve(self, ref: AssetRef | str, expected_sha256: str | None = None) -> Path: ...
 
 
+def _is_already_stored(dest_path: Path, computed_sha256: str, asset_id: str) -> bool:
+    # Content addressing must be immutable: an identical id with different bytes
+    # is a conflict, not an update.
+    if not dest_path.exists():
+        return False
+    existing_sha256 = _compute_sha256(dest_path)
+    if existing_sha256.lower() != computed_sha256.lower():
+        raise ValueError(
+            f"asset {asset_id!r} already exists with digest "
+            f"{existing_sha256}; refusing to overwrite a content-addressed asset"
+        )
+    return True
+
+
 class LocalAssetStore:
     """Sandbox asset store backed by a local directory with digest verification."""
 
@@ -81,6 +95,11 @@ class LocalAssetStore:
                 raise ValueError(
                     f"SHA-256 mismatch for asset {asset_id!r}: "
                     f"expected {expected_sha256}, got {computed_sha256}"
+                )
+            if _is_already_stored(dest_path, computed_sha256, asset_id):
+                temp_file.unlink(missing_ok=True)
+                return AssetRef(
+                    asset_id=asset_id, sha256=computed_sha256, media_type=media_type
                 )
             temp_file.replace(dest_path)
         finally:

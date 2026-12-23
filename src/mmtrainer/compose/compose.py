@@ -80,7 +80,9 @@ def build_blueprint(registries: RegistrySet, choice: ComposeChoice) -> dict[str,
         )
     registries.datasets.entry(choice.dataset_id)
 
-    guidance = OBJECTIVE_GUIDANCE[choice.objective_id]
+    guidance = OBJECTIVE_GUIDANCE.get(choice.objective_id)
+    if guidance is None:
+        raise ValueError(f"objective {choice.objective_id} has no compose guidance")
     reward_metrics = REWARD_METRICS.get(choice.reward_id, ())
     metrics = list(guidance.metrics)
     if reward_metrics and not any("reward" in m for m in metrics):

@@ -83,8 +83,10 @@ def _validate_transition_parameters(
         raise ValueError("sigma must satisfy 0 < sigma <= 1")
     if bool(((sigma_next < 0) | (sigma_next > sigma)).any()):
         raise ValueError("sigma_next must satisfy 0 <= sigma_next <= sigma")
-    if bool((noise_level < 0).any()):
-        raise ValueError("noise_level must be non-negative")
+    # Must match FlowGRPOConfig: zero noise collapses the transition std and yields a
+    # zero-gradient RL step; the old non-negative check let noise_level=0 through.
+    if bool((noise_level <= 0).any()):
+        raise ValueError("noise_level must be positive")
     if bool(((sigma_max <= 0) | (sigma_max > 1)).any()):
         raise ValueError("sigma_max must satisfy 0 < sigma_max <= 1")
 

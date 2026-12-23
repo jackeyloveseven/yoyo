@@ -33,8 +33,11 @@ class FlowGRPOConfig:
         ):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
-        if self.noise_level < 0:
-            raise ValueError("noise_level must be non-negative")
+        if not math.isfinite(self.noise_level) or self.noise_level <= 0:
+            raise ValueError(
+                "noise_level must be positive: zero collapses the transition std, "
+                "which silently produces a zero-gradient RL step"
+            )
         if not math.isfinite(self.cfg_scale) or self.cfg_scale < 1:
             raise ValueError("cfg_scale must be finite and at least 1")
         if self.kl_beta < 0:

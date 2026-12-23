@@ -70,7 +70,8 @@ def on_policy_distill_loss(
     dtype = working_dtype(inputs.x_t, inputs.student_velocity, inputs.teacher_x0)
     x_t = inputs.x_t.to(dtype)
     student_velocity = inputs.student_velocity.to(dtype)
-    clean_student = rectified_flow_clean_output(x_t, sigma.to(dtype), student_velocity)
+    sigma_view = sigma.to(dtype).view(sigma.shape[0], *([1] * (x_t.ndim - 1)))
+    clean_student = x_t - sigma_view * student_velocity
     clean_teacher = inputs.teacher_x0.detach().to(dtype)
 
     delta = clean_student - clean_teacher
