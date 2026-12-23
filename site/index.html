@@ -74,7 +74,7 @@
     <div class="stat" role="listitem"><span class="num">7</span><span class="lbl">奖励后端</span></div>
     <div class="stat" role="listitem"><span class="num">6</span><span class="lbl">模型适配器（本页展示）</span></div>
     <div class="stat" role="listitem"><span class="num">8</span><span class="lbl">CPU 端到端示例</span></div>
-    <div class="stat" role="listitem"><span class="num">104</span><span class="lbl">测试通过</span></div>
+    <div class="stat" role="listitem"><span class="num">258</span><span class="lbl">测试通过</span></div>
     <div class="stat" role="listitem"><span class="num">6</span><span class="lbl">架构决策 ADR</span></div>
   </div>
 </header>
@@ -104,7 +104,7 @@
           <li>加噪 <code>x_t=(1−t)x₀+t·noise</code>、Euler/DPM2 写死在基座层，全仓库共享</li>
           <li>新算法 = 一个独立 loss 函数 + 注册一行</li>
           <li>新模型 = 一个 <code>BaseModelAdapter</code>，立刻用全部目标</li>
-          <li>104 个数值不变量测试守 detach 边界、零方差组、FP32 路径</li>
+          <li>258 个数值不变量测试守 detach 边界、零方差组、FP32 路径与资产沙箱</li>
         </ul>
       </div>
     </div>
@@ -343,7 +343,7 @@
   <div class="wrap">
     <div class="sec-head">
       <p class="sec-eyebrow">演示</p>
-      <h2>66 秒看完零件怎么拼</h2>
+      <h2>67 秒看完零件怎么拼</h2>
       <p>从四套脚本的复制粘贴，到零件拆装、真实 CLI 输出、能力矩阵、compose 蓝图与五级晋级——十三个镜头，HTML 逐帧渲染与程序化配乐，数字与仓库同源。</p>
     </div>
     <figure class="video">
@@ -351,7 +351,7 @@
         <source src="assets/promo.mp4" type="video/mp4">
         你的浏览器不支持内联视频，可在 <a href="https://github.com/jackeyloveseven/yoyo">GitHub 仓库</a>查看示例脚本。
       </video>
-      <figcaption>YoYo 宣传片 · 66 秒 · 零件拆装 + 真实输出 + 五道质量门（含配乐）</figcaption>
+      <figcaption>YoYo 宣传片 · 67 秒 · 零件拆装 + 真实输出 + 五道质量门（含配乐）</figcaption>
     </figure>
   </div>
 </section>
@@ -394,7 +394,7 @@
       <div class="code-block">
         <pre><code><span class="c">$</span> git clone https://github.com/jackeyloveseven/yoyo
 <span class="c">$</span> cd yoyo &amp;&amp; pip install -e .
-<span class="c">$</span> pytest tests/v2 -q          <span class="c"># 104 passed</span>
+<span class="c">$</span> pytest tests/v2 -q          <span class="c"># 258 passed</span>
 <span class="c">$</span> mkdir -p output
 <span class="c">$</span> mmtrain compose --model qwen_image_edit_2x \
     --objective image_dpo --reward none --output output/blueprint.md</code></pre>
@@ -455,7 +455,7 @@
           <tr><th scope="row">加新算法</th><td>在 trainer 的扩展点内开发</td><td class="col-yoyo">写一个独立 loss 函数丢进 <code>algorithms/</code>，注册一行</td></tr>
           <tr><th scope="row">加新模型</th><td>用它的 model registry 接入</td><td class="col-yoyo">写一个 <code>BaseModelAdapter</code>，立刻用全部算法</td></tr>
           <tr><th scope="row">RL / DPO</th><td>main 分支未见内置实现</td><td class="col-yoyo">一等公民：10 个目标 + 7 个奖励后端</td></tr>
-          <tr><th scope="row">质量保障</th><td>社区驱动、迭代快，CI 不跑测试</td><td class="col-yoyo">每次提交强制过 AST 门 + 104 数值不变量测试 + 文档门</td></tr>
+          <tr><th scope="row">质量保障</th><td>社区驱动、迭代快，CI 不跑测试</td><td class="col-yoyo">每次提交强制过 AST 门 + 258 数值不变量测试 + 文档门</td></tr>
         </tbody>
       </table>
     </div>

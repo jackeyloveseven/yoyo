@@ -8,7 +8,7 @@
   "rewards_shown": 6,
   "examples": 8,
   "adr": 6,
-  "tests": 104,
+  "tests": 258,
   "gates": 5
  },
  "models": [
@@ -324,7 +324,7 @@
   ],
   [
    "pytest tests/v2",
-   "104 个数值不变量"
+   "258 个数值不变量"
   ]
  ]
 }

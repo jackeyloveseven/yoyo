@@ -50,7 +50,7 @@ YoYo 把这些**公共零件抽出来，各放一处，各自单测**：
 | **RL / DPO** | main 分支未见内置实现 | 一等公民，内置 10 个可跑目标（RL/DPO/蒸馏/SFT）+ 7 个奖励后端 |
 | **蒸馏** | 有 D-OPSD 自蒸馏分支（单一目标） | 多目标可叠加：OPD + DMD2 + NormGuard + REPA + LCM 同时组合 |
 | **图形界面** | 有 Web UI，点点鼠标就能训 | 无 UI，面向写代码的研究者 |
-| **质量保障** | 社区驱动、迭代快，CI 不跑测试 | 每次提交强制过 AST 门 + 104 数值不变量测试 + 文档门 |
+| **质量保障** | 社区驱动、迭代快，CI 不跑测试 | 每次提交强制过 AST 门 + 258 数值不变量测试 + 文档门 |
 
 **一句话**：想快速给 FLUX 训个 LoRA、不想碰代码——用 AI-Toolkit 更顺手。想在多个模型上系统地做后训练、蒸馏、RL 研究，且要求代码可测、可复用、不重复——YoYo 更合适。
 
@@ -67,7 +67,7 @@ YoYo 的目标不是"另一个训练脚本合集",而是做**扩散/流匹配后
 - **论文到零件有标准路径**:上游雷达监测 8 个活跃项目 + import SOP 定义准入门槛
   与三个人工把关点,已走通 LCM 与 On-Policy Distillation 两个完整案例。
 
-项目主页(含 66 秒宣传片与交互式 compose 演示):
+项目主页(含 67 秒宣传片与交互式 compose 演示):
 [jackeyloveseven.github.io/yoyo](https://jackeyloveseven.github.io/yoyo/)
 
 ---
@@ -165,9 +165,9 @@ class MyCustomAdapter(BaseModelAdapter):
 | **少步蒸馏** | [`mmtrainer.algorithms.latent_consistency`](src/mmtrainer/algorithms/latent_consistency/) · [`mmtrainer.algorithms.on_policy_distill`](src/mmtrainer/algorithms/on_policy_distill/) | LCM 一致性自举(相邻 ODE 步,无需教师多步 rollout);On-Policy Distillation(教师多步轨迹终点对齐) |
 | **在线 RL** | [`mmtrainer.algorithms`](src/mmtrainer/algorithms/catalog.py) | DiffusionNFT、非对称 DPO、Flow-GRPO、DiffusionOPSD、FlowMimic-OPSD、Edit-R1 |
 | **奖励匹配** | [`mmtrainer.algorithms.reward_matching`](src/mmtrainer/algorithms/reward_matching/) | AWM(优势加权匹配)、RAM(REINFORCE 伴随匹配)——论文最新,零件已备,待注册 |
-| **数据集** | [`mmtrainer.datasets`](src/mmtrainer/datasets/manifest.py) | T2I、单/多参考编辑、偏好对的 JSONL 清单加载 |
-| **奖励** | [`mmtrainer.rewards`](src/mmtrainer/rewards/) | 身份相似度(ArcFace 5 点可微)、RationalRewards/Edit-R1 VLM 多维评分、HPSv3++、PickScore、OCR |
-| **运行时** | [`mmtrainer.runtime`](src/mmtrainer/runtime/checkpoints.py) | 原子 SHA-256 checkpoint 清单、紧凑 BF16 参数状态 |
+| **数据集** | [`mmtrainer.datasets`](src/mmtrainer/datasets/manifest.py) | T2I、单/多参考编辑（Letterbox + 变长 `control_mask`）、偏好对 JSONL 加载与路径沙箱 |
+| **奖励** | [`mmtrainer.rewards`](src/mmtrainer/rewards/) | 原生 5 点 ArcFace `IdentityScorer`、RationalRewards/Edit-R1 VLM 多维评分、HPSv3++、PickScore、OCR |
+| **运行时** | [`mmtrainer.runtime`](src/mmtrainer/runtime/checkpoints.py) | `LocalAssetStore` 资产沙箱、`local_qualification_step` 本地单步晋级、原子 SHA-256 checkpoint |
 
 ---
 
@@ -178,12 +178,12 @@ vLLM / Diffusers / AI-Toolkit / Miles 等上游的优点,重写成可组合零�
 [`docs/sourcing/`](docs/sourcing/README.md),**任何人都可以认领一项、按
 [`docs/sourcing/intake-sop.md`](docs/sourcing/intake-sop.md) 提 PR**。
 
-三条主线已交付:①8 个 CPU 示例 + 实验卡;②`mmtrain compose` 向导 + `--output`
+四条主线已交付:①8 个 CPU 示例 + 实验卡;②`mmtrain compose` 向导 + `--output`
 蓝图落盘;③吸收 SOP 完整走通 LCM 与 On-Policy Distillation 两个方法,上游雷达
-8/8 首轮核查完毕。过程与验证记录见 [`docs/BUILDING.md`](docs/BUILDING.md)。
+8/8 首轮核查完毕;④`LocalAssetStore`、`local_qualification_step`、多图 `control_mask`、
+5 点 ArcFace `IdentityScorer` 与路径防逃逸沙箱闭环（258 项 v2 测试全绿）。过程与决策见 [`docs/BUILDING.md`](docs/BUILDING.md)。
 
-**当前大方向**:视频模型支持(大工程,未排期)、GPU 晋级(需 WebTrainer 控制面)、
-可视化真实绘图(等 GPU 晋级后重估)。
+**下一阶段大方向**:FSDP2 多卡执行闭环、长宽比分桶与离线特征预计算、HPSv3++/PickScore 原生打分器接入、GPU 晋级（需 WebTrainer 控制面）及视频模型支持（大工程,未排期）。
 
 ---
 

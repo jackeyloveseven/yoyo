@@ -697,7 +697,7 @@ def sc_numbers(img, draw, t01: float) -> None:
         ("10", "训练目标"),
         ("7", "奖励后端"),
         ("8", "CPU 可跑示例"),
-        ("104", "测试全绿"),
+        ("258", "测试全绿"),
         ("6", "篇 ADR"),
     ]
     tw_, th_ = 540, 250
@@ -758,7 +758,7 @@ def sc_gates(img, draw, t01: float) -> None:
         ("check_v2_quality", "AST 门:行数/复杂度/去重"),
         ("check_structure", "依赖方向与组件存在"),
         ("check_docs", "断链/重复/文档预算"),
-        ("pytest tests/v2", "104 个数值不变量"),
+        ("pytest tests/v2", "258 个数值不变量"),
     ]
     bw, bh = 1000, 88
     y0 = 220
